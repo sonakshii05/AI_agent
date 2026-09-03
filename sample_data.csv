@@ -1,0 +1,11 @@
+Employee_ID,Name,Department,Salary,Experience_Years,Performance_Score
+101,Alice Smith,Engineering,85000,5,4.8
+102,Bob Jones,Marketing,62000,3,4.1
+103,Charlie Brown,Sales,71000,7,3.9
+104,Diana Prince,Engineering,95000,8,4.9
+105,Evan Wright,HR,58000,2,3.7
+106,Fiona Gallagher,Sales,73000,6,4.3
+107,George Clark,Marketing,64000,4,4.0
+108,Hannah Abbott,Engineering,88000,5,4.7
+109,Ian Malcolm,Data Science,105000,9,5.0
+110,Julia Roberts,Data Science,98000,7,4.8

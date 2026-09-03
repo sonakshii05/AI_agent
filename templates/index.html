@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Data Analyst Agent</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Plotly.js CDN -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+    <div class="app-layout">
+        <!-- Persistent Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <span class="brand-icon">🤖</span>
+                <span class="brand-text">AI DATA ANALYST</span>
+            </div>
+
+            <nav class="sidebar-menu">
+                <a href="#dashboard" class="nav-item active" id="nav-viewDashboard" onclick="switchView(event, 'viewDashboard')">
+                    <span class="nav-icon">▣</span> Dashboard
+                </a>
+                <a href="#ai-analyst" class="nav-item" id="nav-viewAIAnalyst" onclick="switchView(event, 'viewAIAnalyst')">
+                    <span class="nav-icon">◉</span> AI Analyst
+                </a>
+                <a href="#insights" class="nav-item" id="nav-viewInsights" onclick="switchView(event, 'viewInsights')">
+                    <span class="nav-icon">▥</span> Insights
+                </a>
+                <a href="#visualizations" class="nav-item" id="nav-viewVisualizations" onclick="switchView(event, 'viewVisualizations')">
+                    <span class="nav-icon">📊</span> Visualizations
+                </a>
+                <a href="#profile" class="nav-item" id="nav-viewProfile" onclick="switchView(event, 'viewProfile')">
+                    <span class="nav-icon">▤</span> Dataset Profile
+                </a>
+                <a href="#quality" class="nav-item" id="nav-viewQuality" onclick="switchView(event, 'viewQuality')">
+                    <span class="nav-icon">⚠</span> Data Quality
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="dataset-status-box">
+                    <div class="ds-filename" id="sbFilename">No dataset uploaded</div>
+                    <div class="ds-status">
+                        <span class="status-indicator inactive" id="sbStatusDot"></span> 
+                        <span id="sbStatusText">Idle</span>
+                    </div>
+                </div>
+                <button class="btn-secondary-sm" onclick="showUploadView()">
+                    ⬆ Upload New File
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content Shell -->
+        <main class="main-content">
+
+            <!-- 0. UPLOAD VIEW PANEL -->
+            <div id="uploadView" class="view-panel active">
+                <header class="app-header">
+                    <div class="logo-badge">🤖 Powered by Pandas & AI</div>
+                    <h1>📊 AI Data Analyst Agent</h1>
+                    <p class="subtitle">Turn your data into clear insights with instant automated statistics & AI assistant.</p>
+                </header>
+
+                <section class="upload-card">
+                    <h2>Upload your dataset</h2>
+                    <p class="upload-instructions">Select a CSV or XLSX file from your computer to analyze.</p>
+
+                    <div class="drop-zone" id="dropZone">
+                        <div class="drop-zone-icon">📁</div>
+                        <p class="drop-zone-text">Drag and drop your dataset here, or <label for="fileInput" class="browse-link">browse file</label></p>
+                        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" class="file-input">
+                        <div id="fileNameDisplay" class="file-name-display"></div>
+                    </div>
+
+                    <div class="action-bar">
+                        <button id="uploadBtn" onclick="uploadFile()" class="btn-primary">
+                            <span class="btn-text">Upload & Analyze Dataset</span>
+                            <span class="btn-spinner" id="btnSpinner" style="display: none;"></span>
+                        </button>
+                    </div>
+                </section>
+
+                <div id="statusAlert" class="alert-box" style="display: none;"></div>
+            </div>
+
+            <!-- 1. DASHBOARD VIEW PANEL (ONLY OVERVIEW & PREVIEW) -->
+            <div id="viewDashboard" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Good analysis starts with good data.</h2>
+                    <p class="subtitle">Here's an overview of your uploaded dataset.</p>
+                </header>
+
+                <!-- KPI Cards -->
+                <section class="dash-section">
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-header">
+                                <span class="kpi-label">Total Rows</span>
+                                <span class="kpi-icon">📊</span>
+                            </div>
+                            <div class="kpi-value highlight-emerald" id="kpiRows">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header">
+                                <span class="kpi-label">Total Columns</span>
+                                <span class="kpi-icon">📋</span>
+                            </div>
+                            <div class="kpi-value highlight-cyan" id="kpiCols">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header">
+                                <span class="kpi-label">Numeric Columns</span>
+                                <span class="kpi-icon">🔢</span>
+                            </div>
+                            <div class="kpi-value highlight-indigo" id="kpiNumCols">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header">
+                                <span class="kpi-label">Missing Cells</span>
+                                <span class="kpi-icon">❓</span>
+                            </div>
+                            <div class="kpi-value" id="kpiMissing">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header">
+                                <span class="kpi-label">Duplicate Rows</span>
+                                <span class="kpi-icon">📑</span>
+                            </div>
+                            <div class="kpi-value" id="kpiDuplicates">-</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Dataset Preview -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>👀 Dataset Preview (First 10 Rows)</h3>
+                    </div>
+                    <div id="dashboardPreviewTable"></div>
+                </section>
+            </div>
+
+            <!-- 2. AI ANALYST VIEW PANEL (ONLY AI CHAT) -->
+            <div id="viewAIAnalyst" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Ask anything about your data</h2>
+                    <p class="subtitle">Powered by Gemini AI & local Pandas tool execution engine.</p>
+                </header>
+
+                <section class="content-card chat-wrapper-card">
+                    <!-- Suggested Question Pills -->
+                    <div class="suggested-questions-box">
+                        <span class="sq-title">💡 Suggested Questions:</span>
+                        <div class="sq-pills">
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">Which category has the highest value?</button>
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">What is the average of this column?</button>
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">Are there any outliers?</button>
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">Which group performs best?</button>
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">What are the strongest correlations?</button>
+                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">What trends can you find?</button>
+                        </div>
+                    </div>
+
+                    <!-- Chat History Container -->
+                    <div class="chat-log" id="chatLog">
+                        <div class="chat-message system">
+                            <div class="msg-avatar">🤖</div>
+                            <div class="msg-content">
+                                Hello! I'm your AI Data Analyst Agent. Ask me any question about your uploaded dataset, and I will execute calculations using Pandas to provide exact answers.
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chat Input Bar -->
+                    <div class="chat-input-bar">
+                        <input type="text" id="aiQuestionInput" placeholder="Type your question about the dataset..." onkeypress="handleChatKeyPress(event)">
+                        <button id="btnAskAI" onclick="submitAIQuestion()" class="btn-primary">
+                            <span>Ask AI</span>
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 3. INSIGHTS VIEW PANEL (ONLY AUTOMATED INSIGHTS) -->
+            <div id="viewInsights" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Automated Insights Generator</h2>
+                    <p class="subtitle">Data-driven observations detected by Pandas algorithms.</p>
+                </header>
+
+                <!-- On-Demand Generation Control Card -->
+                <section class="content-card" style="margin-bottom: 24px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+                        <div>
+                            <h3 style="font-size: 1.1rem; font-weight: 600;">Generate Dataset Insights</h3>
+                            <p class="subtitle" style="margin-top: 4px;">Click the button below to analyze dataset drivers, correlations, trends, and anomalies.</p>
+                        </div>
+                        <button id="btnGenerateInsights" onclick="generateInsightsOnDemand()" class="btn-primary">
+                            <span class="btn-text">💡 Generate Insights</span>
+                            <span class="btn-spinner" id="btnInsightsSpinner" style="display: none;"></span>
+                        </button>
+                    </div>
+                </section>
+
+                <section class="insights-grid" id="insightsGrid">
+                    <!-- Insights cards rendered on demand when clicked -->
+                </section>
+            </div>
+
+
+            <!-- 4. VISUALIZATIONS VIEW PANEL (ONLY PLOTLY STUDIO) -->
+            <div id="viewVisualizations" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Custom Plotly Visual Studio</h2>
+                    <p class="subtitle">Select columns & aggregation methods to generate interactive charts.</p>
+                </header>
+
+                <!-- Custom Studio Controls -->
+                <section class="content-card studio-controls-card">
+                    <div class="studio-form-grid">
+                        <div class="form-group">
+                            <label>Chart Type</label>
+                            <select id="vsChartType" onchange="handleChartTypeChange()">
+                                <option value="bar">Bar Chart</option>
+                                <option value="line">Line Chart</option>
+                                <option value="pie">Pie Chart</option>
+                                <option value="scatter">Scatter Plot</option>
+                                <option value="histogram">Histogram</option>
+                                <option value="box">Box Plot</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>X Axis Column</label>
+                            <select id="vsXAxis"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Y Axis Column (Optional)</label>
+                            <select id="vsYAxis"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Aggregation</label>
+                            <select id="vsAggregation">
+                                <option value="sum">Sum</option>
+                                <option value="mean">Mean</option>
+                                <option value="median">Median</option>
+                                <option value="count">Count</option>
+                                <option value="min">Min</option>
+                                <option value="max">Max</option>
+                            </select>
+                        </div>
+                        <div class="form-group btn-group">
+                            <button id="btnGenerateChart" onclick="generateCustomChart()" class="btn-primary">
+                                📊 Generate Chart
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Custom Generated Chart Canvas -->
+                <section class="content-card" style="margin-bottom: 28px;">
+                    <div class="section-title">
+                        <h3 id="customChartTitle">Generated Chart View</h3>
+                    </div>
+                    <div id="customChartCanvas" class="chart-container" style="height: 400px;">
+                        <p class="subtitle" style="text-align: center; padding-top: 150px;">Select parameters above and click "Generate Chart".</p>
+                    </div>
+                </section>
+
+                <!-- Automated Charts Grid -->
+                <section class="dash-section">
+                    <div class="section-title">
+                        <h3>📊 Automated Dataset Charts</h3>
+                    </div>
+                    <div class="charts-grid" id="autoChartsGrid"></div>
+                </section>
+            </div>
+
+            <!-- 5. DATASET PROFILE VIEW PANEL (ONLY STATISTICAL PROFILING) -->
+            <div id="viewProfile" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Automated Statistical Profiling</h2>
+                    <p class="subtitle">Complete schema, column metrics, and statistical breakdown.</p>
+                </header>
+
+                <!-- Dataset Overview Cards -->
+                <section class="dash-section">
+                    <div class="metrics-grid" id="profOverviewCards"></div>
+                </section>
+
+                <!-- Column Schema Table -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>📋 Column Schema Information</h3>
+                    </div>
+                    <div id="profSchemaTable"></div>
+                </section>
+
+                <!-- Numeric Statistics Table -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>🔢 Numeric Column Statistics</h3>
+                    </div>
+                    <div id="profNumericStatsTable"></div>
+                </section>
+
+                <!-- Categorical Statistics Table -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>🔤 Categorical Column Statistics</h3>
+                    </div>
+                    <div id="profCategoricalStatsTable"></div>
+                </section>
+            </div>
+
+            <!-- 6. DATA QUALITY VIEW PANEL (ONLY HEALTH AUDIT) -->
+            <div id="viewQuality" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Data Quality & Health Audit</h2>
+                    <p class="subtitle">Data cleanliness evaluation, transparent score & actionable recommendations.</p>
+                </header>
+
+                <!-- Quality Dial & Score Card -->
+                <section class="dash-section content-card">
+                    <div class="quality-banner">
+                        <div class="health-score-dial">
+                            <div class="health-circle" id="healthCircle">
+                                <span class="health-score-val" id="healthScoreValue">-%</span>
+                            </div>
+                            <div class="health-rating-label" id="healthRatingLabel">Health Score</div>
+                            <div class="health-grade-badge" id="healthGradeBadge">Grade: -</div>
+                        </div>
+                        <div class="health-details">
+                            <h3>Audit Breakdown</h3>
+                            <div class="health-metrics-row" id="qualityComponentMetrics"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Recommendations & Issues List -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>💡 Cleaning Recommendations & Quality Alerts</h3>
+                    </div>
+                    <div class="warnings-list" id="healthRecommendationsList"></div>
+                </section>
+            </div>
+
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
+
+
