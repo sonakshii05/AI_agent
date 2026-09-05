@@ -5,34 +5,23 @@ import re
 
 def classify_single_column(series, col_name, total_rows):
     """
-    Classifies a Pandas series into a semantic type:
-    - 'latitude'
-    - 'longitude'
+    Classifies a Pandas series into one of 12 supported semantic types:
     - 'identifier'
+    - 'categorical'
     - 'numeric_measure'
     - 'datetime'
+    - 'latitude'
+    - 'longitude'
     - 'phone'
-    - 'postcode'
     - 'address'
+    - 'postcode'
     - 'email'
-    - 'categorical'
-    - 'boolean'
     - 'text'
+    - 'boolean'
     """
     col_str = str(col_name).strip()
     col_lower = col_str.lower()
     clean_name = re.sub(r'[^a-z0-9]', '', col_lower)
-
-    # 1. Boolean check
-    if pd.api.types.is_bool_dtype(series):
-        return "boolean"
-
-    # 2. Datetime check
-    if pd.api.types.is_datetime64_any_dtype(series):
-        return "datetime"
-
-    if any(k in col_lower for k in ["date", "time", "timestamp"]) and not any(k in col_lower for k in ["update", "timezone"]):
-        return "datetime"
 
     non_null_series = series.dropna()
     if len(non_null_series) == 0:
@@ -40,91 +29,108 @@ def classify_single_column(series, col_name, total_rows):
 
     n_unique = non_null_series.nunique()
     unique_ratio = n_unique / total_rows if total_rows > 0 else 0.0
+    dtype = series.dtype
 
-    # 3. Numeric Column Classification
-    if pd.api.types.is_numeric_dtype(series):
-        # A. Latitude Check
-        is_lat_keyword = any(k in clean_name for k in ["latitude", "lat", "geolat", "ycoordinate", "ycoord"])
-        if is_lat_keyword:
-            try:
-                min_val = float(non_null_series.min())
-                max_val = float(non_null_series.max())
-                if -90.5 <= min_val <= 90.5 and -90.5 <= max_val <= 90.5:
-                    return "latitude"
-            except Exception:
-                pass
+    # 1. Boolean check
+    if pd.api.types.is_bool_dtype(dtype):
+        return "boolean"
+    if n_unique == 2:
+        val_set = set(str(v).strip().lower() for v in non_null_series.head(50))
+        if val_set.issubset({"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}):
+            return "boolean"
 
-        # B. Longitude Check
-        is_lng_keyword = any(k in clean_name for k in ["longitude", "lng", "lon", "geolong", "geolng", "xcoordinate", "xcoord"])
-        if is_lng_keyword:
-            try:
-                min_val = float(non_null_series.min())
-                max_val = float(non_null_series.max())
-                if -180.5 <= min_val <= 180.5 and -180.5 <= max_val <= 180.5:
-                    return "longitude"
-            except Exception:
-                pass
+    # 2. Datetime check
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        return "datetime"
+    if any(k in col_lower for k in ["date", "timestamp", "created_at", "updated_at", "dob", "time"]):
+        if not any(k in col_lower for k in ["update", "timezone", "zone"]):
+            return "datetime"
 
-        # Value range checks for latitude/longitude if column name contains lat/lng/lon
-        if "lat" in clean_name:
-            try:
-                if -90.5 <= float(non_null_series.min()) <= 90.5 and -90.5 <= float(non_null_series.max()) <= 90.5:
-                    return "latitude"
-            except Exception:
-                pass
-
-        if "lng" in clean_name or "lon" in clean_name:
-            try:
-                if -180.5 <= float(non_null_series.min()) <= 180.5 and -180.5 <= float(non_null_series.max()) <= 180.5:
-                    return "longitude"
-            except Exception:
-                pass
-
-        # C. Identifier Check for Numeric Columns
-        is_id_name = any(k in col_lower for k in [
-            "store number", "store_number", "store_num", "store_no",
-            "customer_id", "user_id", "product_id", "emp_id", "employee_id",
-            "order_id", "account_id", "id", "sku", "uuid", "code", "index"
-        ])
-        
-        is_measure_name = any(k in col_lower for k in [
-            "sales", "profit", "price", "cost", "salary", "amount", "revenue",
-            "count", "qty", "quantity", "age", "score", "value", "margin", "weight", "height"
-        ])
-
-        if is_id_name and not is_measure_name:
-            return "identifier"
-
-        if unique_ratio > 0.8 and pd.api.types.is_integer_dtype(series) and not is_measure_name:
-            return "identifier"
-
-        # D. Default Numeric Measure
-        return "numeric_measure"
-
-    # 4. String / Object Column Classification
-    if any(k in col_lower for k in ["phone", "mobile", "contact", "fax", "tel"]):
+    # 3. Phone Number Check
+    if any(k in col_lower for k in ["phone", "mobile", "contact", "fax", "tel", "cell"]):
         return "phone"
+    if not pd.api.types.is_numeric_dtype(series):
+        sample_str = [str(v).strip() for v in non_null_series.head(30)]
+        phone_match_cnt = sum(1 for s in sample_str if re.match(r'^\+?[\d\s\-\(\)\.]{7,20}$', s))
+        if len(sample_str) > 0 and (phone_match_cnt / len(sample_str)) > 0.8:
+            return "phone"
 
-    if any(k in col_lower for k in ["postcode", "zip", "postal", "postal_code", "zipcode"]):
-        return "postcode"
-
-    if any(k in col_lower for k in ["address", "street"]):
-        return "address"
-
+    # 4. Email Check
     if "email" in col_lower:
         return "email"
+    if not pd.api.types.is_numeric_dtype(series):
+        sample_str = [str(v).strip() for v in non_null_series.head(30)]
+        email_match_cnt = sum(1 for s in sample_str if re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', s))
+        if len(sample_str) > 0 and (email_match_cnt / len(sample_str)) > 0.8:
+            return "email"
 
-    # String Identifiers
+    # 5. Postcode / Zip Code Check
+    if any(k in col_lower for k in ["postcode", "zip", "postal", "postal_code", "zipcode", "pincode"]):
+        return "postcode"
+
+    # 6. Address Check
+    if any(k in col_lower for k in ["address", "street", "avenue", "road", "suite", "location_address"]):
+        return "address"
+
+    # 7. Latitude Check
+    is_lat_name = any(k in clean_name for k in ["latitude", "lat", "geolat", "ycoordinate", "ycoord"])
+    if pd.api.types.is_numeric_dtype(series):
+        try:
+            min_val = float(non_null_series.min())
+            max_val = float(non_null_series.max())
+            if is_lat_name and -90.5 <= min_val <= 90.5 and -90.5 <= max_val <= 90.5:
+                return "latitude"
+            if clean_name in ["lat", "latitude"] and -90.5 <= min_val <= 90.5 and -90.5 <= max_val <= 90.5:
+                return "latitude"
+        except Exception:
+            pass
+
+    # 8. Longitude Check
+    is_lng_name = any(k in clean_name for k in ["longitude", "lng", "lon", "geolong", "geolng", "xcoordinate", "xcoord"])
+    if pd.api.types.is_numeric_dtype(series):
+        try:
+            min_val = float(non_null_series.min())
+            max_val = float(non_null_series.max())
+            if is_lng_name and -180.5 <= min_val <= 180.5 and -180.5 <= max_val <= 180.5:
+                return "longitude"
+            if clean_name in ["lng", "lon", "longitude"] and -180.5 <= min_val <= 180.5 and -180.5 <= max_val <= 180.5:
+                return "longitude"
+        except Exception:
+            pass
+
+    # 9. Identifier Check
     is_id_name = any(k in col_lower for k in [
         "store number", "store_number", "store_num", "store_no",
         "customer_id", "user_id", "product_id", "emp_id", "employee_id",
-        "order_id", "account_id", "id", "sku", "uuid", "code", "key", "number"
+        "order_id", "account_id", "id", "sku", "uuid", "code", "key", "transaction_id"
     ])
+    is_measure_name = any(k in col_lower for k in [
+        "sales", "profit", "price", "cost", "salary", "amount", "revenue",
+        "qty", "quantity", "age", "score", "value", "margin", "weight", "height",
+        "total", "discount", "rating", "units", "earnings", "balance"
+    ])
+
+    if is_id_name and not is_measure_name:
+        return "identifier"
+
+    if pd.api.types.is_numeric_dtype(series):
+        if is_lat_name:
+            return "latitude"
+        if is_lng_name:
+            return "longitude"
+        if unique_ratio > 0.85 and pd.api.types.is_integer_dtype(series) and not is_measure_name:
+            return "identifier"
+        return "numeric_measure"
+
+    # String / Object Columns
     if is_id_name:
         return "identifier"
 
-    if unique_ratio > 0.9 and total_rows > 10 and not any(k in col_lower for k in ["name", "city", "brand", "country"]):
-        return "text"
+    # Check for long free text
+    if not pd.api.types.is_numeric_dtype(series):
+        avg_len = non_null_series.astype(str).str.len().mean()
+        if avg_len > 40 and unique_ratio > 0.7:
+            return "text"
 
     return "categorical"
 
@@ -132,6 +138,7 @@ def classify_single_column(series, col_name, total_rows):
 def classify_dataset_columns(df):
     """
     Classifies all columns of a dataframe and produces a structured semantic profile.
+    Guarantees that coordinates and identifiers are NOT treated as business numeric measures.
     """
     total_rows = len(df)
     semantic_map = {}
@@ -141,21 +148,46 @@ def classify_dataset_columns(df):
     identifiers = []
     categoricals = []
     datetimes = []
+    phones = []
+    addresses = []
+    postcodes = []
+    emails = []
+    texts = []
+    booleans = []
 
     for col in df.columns:
-        sem_type = classify_single_column(df[col], col, total_rows)
-        semantic_map[str(col)] = sem_type
+        col_str = str(col)
+        sem_type = classify_single_column(df[col], col_str, total_rows)
+        semantic_map[col_str] = sem_type
 
         if sem_type == "numeric_measure":
-            measures.append(str(col))
+            measures.append(col_str)
         elif sem_type in ["latitude", "longitude"]:
-            geographic.append(str(col))
+            geographic.append(col_str)
         elif sem_type == "identifier":
-            identifiers.append(str(col))
-        elif sem_type in ["categorical", "phone", "postcode", "address", "email", "text", "boolean"]:
-            categoricals.append(str(col))
+            identifiers.append(col_str)
+        elif sem_type == "categorical":
+            categoricals.append(col_str)
         elif sem_type == "datetime":
-            datetimes.append(str(col))
+            datetimes.append(col_str)
+        elif sem_type == "phone":
+            phones.append(col_str)
+            categoricals.append(col_str)
+        elif sem_type == "address":
+            addresses.append(col_str)
+            categoricals.append(col_str)
+        elif sem_type == "postcode":
+            postcodes.append(col_str)
+            categoricals.append(col_str)
+        elif sem_type == "email":
+            emails.append(col_str)
+            categoricals.append(col_str)
+        elif sem_type == "text":
+            texts.append(col_str)
+            categoricals.append(col_str)
+        elif sem_type == "boolean":
+            booleans.append(col_str)
+            categoricals.append(col_str)
 
     return {
         "semantic_map": semantic_map,
@@ -163,5 +195,11 @@ def classify_dataset_columns(df):
         "geographic_columns": geographic,
         "identifier_columns": identifiers,
         "categorical_columns": categoricals,
-        "datetime_columns": datetimes
+        "datetime_columns": datetimes,
+        "phone_columns": phones,
+        "address_columns": addresses,
+        "postcode_columns": postcodes,
+        "email_columns": emails,
+        "text_columns": texts,
+        "boolean_columns": booleans
     }

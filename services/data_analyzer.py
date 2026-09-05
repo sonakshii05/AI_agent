@@ -4,9 +4,10 @@ import numpy as np
 
 from services.profiler import get_dataset_profile
 from services.quality import get_data_quality
-from services.insights import generate_automated_insights
-from services.visualizer import generate_visualizations, create_custom_chart
-from services.ai_agent import ask_ai_analyst
+from services.insights import generate_automated_insights, generate_executive_summary
+from services.visualizer import generate_visualizations, create_custom_chart, recommend_visualization
+from services.ai_agent import ask_ai_analyst, generate_smart_question_suggestions
+from services.gemini_service import check_gemini_connection
 
 
 def load_dataset(file_path):
@@ -41,15 +42,24 @@ def basic_profile(df):
 
 
 def analyze_full_dataset(df):
-    """Generates complete dataset analysis including profile, quality audit, automated insights, and visualizations."""
+    """
+    Generates complete dataset analysis including profile, quality audit, automated insights,
+    AI executive summary, smart question suggestions, and default visualizations.
+    """
     profile = get_dataset_profile(df)
     quality = get_data_quality(df)
     insights = generate_automated_insights(df, profile)
+    exec_summary = generate_executive_summary(df, profile, quality, insights)
     visualizations = generate_visualizations(df, profile)
+    suggestions = generate_smart_question_suggestions(df)
+    ai_status = check_gemini_connection()
 
     return {
         "profile": profile,
         "quality": quality,
         "insights": insights,
-        "visualizations": visualizations
+        "executive_summary": exec_summary,
+        "visualizations": visualizations,
+        "suggested_questions": suggestions,
+        "ai_status": ai_status
     }

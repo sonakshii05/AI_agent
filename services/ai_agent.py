@@ -3,20 +3,29 @@ import json
 import re
 import pandas as pd
 import numpy as np
+import logging
 
-try:
-    import google.generativeai as genai
-    HAS_GEMINI = True
-except ImportError:
-    HAS_GEMINI = False
+from services.semantic_classifier import classify_dataset_columns
+from services.gemini_service import (
+    check_gemini_connection,
+    generate_analytical_plan,
+    synthesize_explanation
+)
+from services.analytics_engine import (
+    detect_anomalies,
+    calculate_correlation_matrix,
+    analyze_time_series,
+    analyze_geography
+)
 
+logger = logging.getLogger("ai_agent")
 
 # ==========================================
-# 1. LOCAL PANDAS ANALYTICAL TOOLS
+# 1. DETERMINISTIC PANDAS ANALYTICAL TOOLS
 # ==========================================
 
 def summarize_dataset(df):
-    """Returns dataset dimensions, column names, and data types."""
+    """Returns dataset dimensions, column names, and missing/duplicate metrics."""
     return {
         "operation": "summarize_dataset",
         "rows": int(len(df)),
@@ -28,7 +37,7 @@ def summarize_dataset(df):
 
 
 def summarize_column(df, column_name):
-    """Calculates comprehensive statistics for a single column."""
+    """Calculates statistics for a single column."""
     if column_name not in df.columns:
         return {"error": f"Column '{column_name}' not found in dataset."}
 
@@ -59,12 +68,12 @@ def summarize_column(df, column_name):
 
 
 def calculate_average(df, column_name, group_by=None):
-    """Calculates average of a numeric column, optionally grouped by another column."""
+    """Calculates average of a numeric column, optionally grouped."""
     if column_name not in df.columns:
         return {"error": f"Column '{column_name}' not found."}
 
     if group_by and group_by in df.columns:
-        grouped = df.groupby(group_by)[column_name].mean().dropna().round(2).to_dict()
+        grouped = df.groupby(group_by)[column_name].mean().dropna().round(4).to_dict()
         return {
             "operation": "calculate_average_grouped",
             "column_name": column_name,
@@ -72,7 +81,7 @@ def calculate_average(df, column_name, group_by=None):
             "averages": {str(k): float(v) for k, v in grouped.items()}
         }
     else:
-        avg_val = round(float(df[column_name].dropna().mean()), 2)
+        avg_val = round(float(df[column_name].dropna().mean()), 4)
         return {
             "operation": "calculate_average",
             "column_name": column_name,
@@ -122,27 +131,41 @@ def calculate_min_max(df, column_name, group_by=None):
     }
 
 
-def group_and_aggregate(df, group_col, agg_col, agg_func="mean"):
-    """Groups dataset by categorical column and performs dynamic aggregation."""
-    if group_col not in df.columns or agg_col not in df.columns:
-        return {"error": "Invalid group or aggregate column."}
+def group_and_aggregate(df, group_col, agg_col=None, agg_func="mean", sort="descending", limit=10):
+    """Groups dataset by categorical column and performs aggregation."""
+    if group_col not in df.columns:
+        return {"error": f"Group column '{group_col}' not found."}
 
-    agg_func = agg_func.lower()
+    agg_func = str(agg_func).lower()
     if agg_func not in ["mean", "sum", "count", "min", "max", "median"]:
-        agg_func = "mean"
+        agg_func = "count"
 
-    grouped = df.groupby(group_col)[agg_col].agg(agg_func).dropna().round(2).sort_values(ascending=False).head(10)
+    ascending = (sort.lower() == "ascending")
+
+    if agg_func == "count" or not agg_col or agg_col not in df.columns:
+        counts = df[group_col].value_counts(ascending=ascending).head(limit)
+        results = {str(k): int(v) for k, v in counts.items()}
+        metric_name = "Store Count" if "store" in group_col.lower() else "Count"
+    else:
+        grouped = df.groupby(group_col)[agg_col].agg(agg_func).dropna()
+        if agg_func in ["mean", "sum", "median"]:
+            grouped = grouped.round(2)
+        grouped = grouped.sort_values(ascending=ascending).head(limit)
+        results = {str(k): float(v) for k, v in grouped.items()}
+        metric_name = f"{agg_func.capitalize()} of {agg_col}"
+
     return {
         "operation": "group_and_aggregate",
         "group_by": group_col,
         "aggregate_column": agg_col,
         "aggregation_function": agg_func,
-        "results": {str(k): float(v) for k, v in grouped.items()}
+        "metric_name": metric_name,
+        "results": results
     }
 
 
 def filter_dataset(df, column_name, operator, value):
-    """Filters dataset based on a condition and returns summary of matching rows."""
+    """Filters dataset based on a condition."""
     if column_name not in df.columns:
         return {"error": f"Column '{column_name}' not found."}
 
@@ -171,13 +194,13 @@ def filter_dataset(df, column_name, operator, value):
         return {"error": f"Failed to filter dataset: {str(e)}"}
 
 
-def calculate_percentage(df, column_name, category=None):
-    """Calculates frequency or share percentage of categories."""
+def calculate_percentage(df, column_name):
+    """Calculates frequency percentage of top categories."""
     if column_name not in df.columns:
         return {"error": f"Column '{column_name}' not found."}
 
     counts = df[column_name].value_counts(normalize=True) * 100
-    res = {str(k): round(float(v), 2) for k, v in counts.head(5).items()}
+    res = {str(k): round(float(v), 2) for k, v in counts.head(10).items()}
 
     return {
         "operation": "calculate_percentage",
@@ -186,11 +209,11 @@ def calculate_percentage(df, column_name, category=None):
     }
 
 
-def calculate_correlation(df, col1=None, col2=None):
-    """Calculates Pearson correlation between numeric columns."""
-    num_cols = df.select_dtypes(include=["number"]).columns.tolist()
+def calculate_correlation(df, col1=None, col2=None, semantic_measures=None):
+    """Calculates Pearson correlation strictly for numeric measures."""
+    num_cols = semantic_measures if semantic_measures else df.select_dtypes(include=["number"]).columns.tolist()
     if len(num_cols) < 2:
-        return {"error": "Dataset must contain at least 2 numeric columns for correlation."}
+        return {"error": "Dataset requires at least 2 numeric measure columns for correlation."}
 
     if col1 and col2 and col1 in df.columns and col2 in df.columns:
         r_val = round(float(df[col1].corr(df[col2])), 4)
@@ -201,30 +224,71 @@ def calculate_correlation(df, col1=None, col2=None):
             "correlation_r": r_val
         }
     else:
-        corr_matrix = df[num_cols].corr().round(2).to_dict()
+        corr_df = df[num_cols].corr().round(2).fillna(0)
+        corr_matrix = corr_df.to_dict()
+
+        # Find strongest positive and negative correlations
+        unstack_corr = corr_df.unstack()
+        unstack_corr = unstack_corr[unstack_corr.index.get_level_values(0) != unstack_corr.index.get_level_values(1)]
+        
+        strongest_pos = None
+        strongest_neg = None
+
+        if not unstack_corr.empty:
+            pos_corr = unstack_corr[unstack_corr > 0]
+            if not pos_corr.empty:
+                max_pos_pair = pos_corr.idxmax()
+                strongest_pos = {
+                    "pair": [str(max_pos_pair[0]), str(max_pos_pair[1])],
+                    "r": float(pos_corr.max())
+                }
+
+            neg_corr = unstack_corr[unstack_corr < 0]
+            if not neg_corr.empty:
+                min_neg_pair = neg_corr.idxmin()
+                strongest_neg = {
+                    "pair": [str(min_neg_pair[0]), str(min_neg_pair[1])],
+                    "r": float(neg_corr.min())
+                }
+
         return {
             "operation": "correlation_matrix",
-            "matrix": {str(k): {str(k2): float(v2) for k2, v2 in v.items()} for k, v in corr_matrix.items()}
+            "matrix": {str(k): {str(k2): float(v2) for k2, v2 in v.items()} for k, v in corr_matrix.items()},
+            "strongest_positive": strongest_pos,
+            "strongest_negative": strongest_neg
         }
 
 
-def detect_outliers(df, column_name=None):
-    """Identifies statistical IQR outliers in numeric columns."""
-    num_cols = [column_name] if (column_name and column_name in df.columns) else df.select_dtypes(include=["number"]).columns.tolist()
-    
+def detect_outliers(df, column_name=None, semantic_measures=None):
+    """Detects IQR outliers exclusively for numeric measure columns."""
+    num_cols = [column_name] if (column_name and column_name in df.columns) else (
+        semantic_measures if semantic_measures else df.select_dtypes(include=["number"]).columns.tolist()
+    )
+
     outlier_summary = {}
     for col in num_cols:
         series = df[col].dropna()
         if len(series) < 4:
             continue
-        q1 = series.quantile(0.25)
-        q3 = series.quantile(0.75)
-        iqr = q3 - q1
-        outliers = series[(series < q1 - 1.5 * iqr) | (series > q3 + 1.5 * iqr)]
-        outlier_summary[col] = {
-            "count": int(len(outliers)),
-            "sample_outliers": [float(v) for v in outliers.head(5).tolist()]
-        }
+        q1 = float(series.quantile(0.25))
+        q3 = float(series.quantile(0.75))
+        iqr = float(q3 - q1)
+        if iqr == 0:
+            continue
+
+        fence_low = q1 - 1.5 * iqr
+        fence_high = q3 + 1.5 * iqr
+
+        outliers = series[(series < fence_low) | (series > fence_high)]
+        cnt = int(len(outliers))
+        if cnt > 0:
+            outlier_summary[col] = {
+                "count": cnt,
+                "percentage": round((cnt / len(series)) * 100, 2),
+                "lower_bound": round(fence_low, 2),
+                "upper_bound": round(fence_high, 2),
+                "sample_outliers": [float(v) for v in outliers.head(5).tolist()]
+            }
 
     return {
         "operation": "detect_outliers",
@@ -233,12 +297,12 @@ def detect_outliers(df, column_name=None):
 
 
 def analyze_trend(df, time_col=None, num_col=None):
-    """Analyzes metric change over time if datetime columns exist."""
-    date_cols = [time_col] if (time_col and time_col in df.columns) else [c for c in df.columns if any(k in str(c).lower() for k in ["date", "time", "year"])]
+    """Analyzes metric changes over time."""
+    date_cols = [time_col] if (time_col and time_col in df.columns) else [c for c in df.columns if "date" in str(c).lower()]
     num_cols = [num_col] if (num_col and num_col in df.columns) else df.select_dtypes(include=["number"]).columns.tolist()
 
     if not date_cols or not num_cols:
-        return {"error": "Trend analysis requires both a Date column and a Numeric column."}
+        return {"error": "Trend analysis requires both a Datetime column and a Numeric Measure column."}
 
     d_col = date_cols[0]
     n_col = num_cols[0]
@@ -248,10 +312,16 @@ def analyze_trend(df, time_col=None, num_col=None):
         temp[d_col] = pd.to_datetime(temp[d_col], errors="coerce")
         temp = temp.dropna().sort_values(d_col)
 
+        if len(temp) < 4:
+            return {"error": "Insufficient dated records for trend calculation."}
+
         half = len(temp) // 2
         start_avg = round(float(temp[n_col].iloc[:half].mean()), 2)
         end_avg = round(float(temp[n_col].iloc[half:].mean()), 2)
         growth_pct = round(((end_avg - start_avg) / start_avg) * 100, 2) if start_avg > 0 else 0.0
+
+        peak_idx = temp[n_col].idxmax()
+        trough_idx = temp[n_col].idxmin()
 
         return {
             "operation": "analyze_trend",
@@ -259,30 +329,32 @@ def analyze_trend(df, time_col=None, num_col=None):
             "numeric_column": n_col,
             "start_period_avg": start_avg,
             "end_period_avg": end_avg,
-            "percentage_change": growth_pct
+            "percentage_change": growth_pct,
+            "peak_value": float(temp[n_col].max()),
+            "peak_date": str(temp.loc[peak_idx, d_col])[:10],
+            "lowest_value": float(temp[n_col].min()),
+            "lowest_date": str(temp.loc[trough_idx, d_col])[:10]
         }
     except Exception as e:
         return {"error": f"Trend analysis failed: {str(e)}"}
 
 
 def find_top_categories(df, cat_col=None, num_col=None, top_n=5):
-    """Finds top performing categories by count or numeric sum."""
+    """Finds top performing categories by row count or measure sum."""
     cat_cols = [cat_col] if (cat_col and cat_col in df.columns) else df.select_dtypes(include=["object", "category", "string"]).columns.tolist()
-    num_cols = [num_col] if (num_col and num_col in df.columns) else df.select_dtypes(include=["number"]).columns.tolist()
-
+    
     if not cat_cols:
         return {"error": "No categorical column found."}
 
     c_col = cat_cols[0]
-    if num_cols:
-        n_col = num_cols[0]
-        grouped = df.groupby(c_col)[n_col].sum().dropna().sort_values(ascending=False).head(top_n)
+    if num_col and num_col in df.columns:
+        grouped = df.groupby(c_col)[num_col].sum().dropna().sort_values(ascending=False).head(top_n)
         res = {str(k): float(v) for k, v in grouped.items()}
-        metric_name = f"Total {n_col}"
+        metric_name = f"Total {num_col}"
     else:
         counts = df[c_col].value_counts().head(top_n)
         res = {str(k): int(v) for k, v in counts.items()}
-        metric_name = "Count"
+        metric_name = "Store Count" if "store" in c_col.lower() else "Count"
 
     return {
         "operation": "find_top_categories",
@@ -292,7 +364,31 @@ def find_top_categories(df, cat_col=None, num_col=None, top_n=5):
     }
 
 
-# Tool Dispatcher Map
+def analyze_geographic_distribution(df, location_col=None):
+    """Analyzes distribution of records across geographic dimensions (Country/City/State)."""
+    cat_cols = [c for c in df.columns if any(k in str(c).lower() for k in ["country", "city", "state", "region"])]
+    target_col = location_col if (location_col and location_col in df.columns) else (cat_cols[0] if cat_cols else df.columns[0])
+
+    counts = df[target_col].value_counts().head(10)
+    total = len(df)
+
+    dist = {}
+    for k, v in counts.items():
+        dist[str(k)] = {
+            "count": int(v),
+            "percentage": round((int(v) / total) * 100, 2)
+        }
+
+    return {
+        "operation": "analyze_geographic_distribution",
+        "location_column": target_col,
+        "total_records": total,
+        "distinct_locations": int(df[target_col].nunique()),
+        "top_distribution": dist
+    }
+
+
+# Tool Dispatcher Registry
 TOOL_REGISTRY = {
     "summarize_dataset": summarize_dataset,
     "summarize_column": summarize_column,
@@ -305,72 +401,20 @@ TOOL_REGISTRY = {
     "calculate_correlation": calculate_correlation,
     "detect_outliers": detect_outliers,
     "analyze_trend": analyze_trend,
-    "find_top_categories": find_top_categories
+    "find_top_categories": find_top_categories,
+    "analyze_geographic_distribution": analyze_geographic_distribution,
+    "detect_anomalies": detect_anomalies,
+    "calculate_correlation_matrix": calculate_correlation_matrix,
+    "analyze_time_series": analyze_time_series,
+    "analyze_geography": analyze_geography
 }
 
 
 # ==========================================
-# 2. LOCAL DETERMINISTIC NLP FALLBACK ROUTER
+# 2. SEMANTIC GUARDRAILS & INTENT ROUTER
 # ==========================================
 
-def local_nlp_router(df, question):
-    """Matches user question keywords against column names and operations if Gemini API is offline."""
-    q_lower = question.lower()
-    columns = [str(c) for c in df.columns]
-    num_cols = df.select_dtypes(include=["number"]).columns.astype(str).tolist()
-    cat_cols = df.select_dtypes(include=["object", "category", "string"]).columns.astype(str).tolist()
-
-    # Find relevant column mentioned in the question
-    matched_num = next((c for c in num_cols if c.lower() in q_lower), num_cols[0] if num_cols else None)
-    matched_cat = next((c for c in cat_cols if c.lower() in q_lower), cat_cols[0] if cat_cols else None)
-
-    if "highest" in q_lower or "top" in q_lower or "best" in q_lower or "most" in q_lower:
-        if matched_cat and matched_num:
-            tool_res = group_and_aggregate(df, group_col=matched_cat, agg_col=matched_num, agg_func="sum")
-            top_k = list(tool_res.get("results", {}).keys())[0] if tool_res.get("results") else "N/A"
-            top_v = list(tool_res.get("results", {}).values())[0] if tool_res.get("results") else 0
-            answer = f"The top performing category in '{matched_cat}' for '{matched_num}' is **{top_k}** with a total of **{top_v:,.2f}**."
-            return answer, tool_res, "group_and_aggregate", [matched_cat, matched_num]
-        elif matched_num:
-            tool_res = calculate_min_max(df, column_name=matched_num)
-            answer = f"The maximum value for **{matched_num}** is **{tool_res.get('max_value'):,.2f}**."
-            return answer, tool_res, "calculate_min_max", [matched_num]
-
-    if "average" in q_lower or "mean" in q_lower:
-        if matched_cat and matched_num:
-            tool_res = calculate_average(df, column_name=matched_num, group_by=matched_cat)
-            answer = f"Calculated average **{matched_num}** grouped by **{matched_cat}**: {json.dumps(tool_res.get('averages'))}."
-            return answer, tool_res, "calculate_average", [matched_cat, matched_num]
-        elif matched_num:
-            tool_res = calculate_average(df, column_name=matched_num)
-            answer = f"The overall average **{matched_num}** is **{tool_res.get('average'):,.2f}**."
-            return answer, tool_res, "calculate_average", [matched_num]
-
-    if "correlation" in q_lower or "relationship" in q_lower:
-        tool_res = calculate_correlation(df)
-        answer = f"Correlation matrix analyzed across numerical columns: {json.dumps(tool_res.get('matrix'))}."
-        return answer, tool_res, "calculate_correlation", num_cols[:2]
-
-    if "outlier" in q_lower or "unusual" in q_lower:
-        tool_res = detect_outliers(df, column_name=matched_num)
-        answer = f"Outlier audit performed: {json.dumps(tool_res.get('results'))}."
-        return answer, tool_res, "detect_outliers", [matched_num] if matched_num else num_cols
-
-    if "missing" in q_lower or "null" in q_lower:
-        tool_res = summarize_dataset(df)
-        answer = f"Dataset contains a total of **{tool_res.get('missing_cells')}** missing cells across **{tool_res.get('rows')}** rows."
-        return answer, tool_res, "summarize_dataset", []
-
-    # Default overview fallback
-    tool_res = summarize_dataset(df)
-    answer = f"The dataset contains **{tool_res.get('rows')}** rows and **{tool_res.get('columns')}** columns: {', '.join(columns)}."
-    return answer, tool_res, "summarize_dataset", columns
-
-
-from services.semantic_classifier import classify_dataset_columns
-
-
-def validate_and_route_question(df, question):
+def validate_and_route_question(df, question, conversation_history=None):
     """
     Evaluates question intent and column semantics BEFORE executing calculations.
     Intercepts semantically invalid requests (e.g. SUM of Longitude/Latitude or MAX of Store Number)
@@ -378,12 +422,11 @@ def validate_and_route_question(df, question):
     """
     sem = classify_dataset_columns(df)
     sem_map = sem["semantic_map"]
-    q_lower = question.lower()
+    q_lower = question.lower().strip()
 
-    lat_cols = [c for c, t in sem_map.items() if t == "latitude"]
-    lng_cols = [c for c, t in sem_map.items() if t == "longitude"]
-    id_cols = [c for c, t in sem_map.items() if t == "identifier"]
-    cat_cols = [c for c, t in sem_map.items() if t in ["categorical", "address", "postcode", "text"]]
+    lat_cols = sem["geographic_columns"]
+    id_cols = sem["identifier_columns"]
+    cat_cols = sem["categorical_columns"]
     num_measures = sem["numeric_measures"]
 
     is_sum_op = any(k in q_lower for k in ["total", "sum", "highest total", "summing", "cumulative"])
@@ -392,10 +435,75 @@ def validate_and_route_question(df, question):
     is_count_op = any(k in q_lower for k in ["how many", "count", "most stores", "most", "number of stores", "store count"])
     is_geo_dist = any(k in q_lower for k in ["geographic distribution", "distribution of stores", "where are", "geographic spread", "location distribution", "map"])
 
-    # A. Check if question asks for SUM/TOTAL of Longitude or Latitude
-    target_geo = next((c for c in (lng_cols + lat_cols) if str(c).lower() in q_lower), None)
+    # Resolve Contextual Queries ("What about the second highest?", "Show that as a chart")
+    if ("second highest" in q_lower or "2nd highest" in q_lower or "runner up" in q_lower) and conversation_history:
+        last_turn = conversation_history[-1]
+        last_tool_res = last_turn.get("tool_result", {})
+        res_dict = (
+            last_tool_res.get("results") or 
+            last_tool_res.get("counts") or 
+            last_tool_res.get("averages") or 
+            last_tool_res.get("sums") or 
+            last_tool_res.get("top_categories")
+        )
+        if res_dict and isinstance(res_dict, dict):
+            keys = list(res_dict.keys())
+            if len(keys) >= 2:
+                second_k = keys[1]
+                second_v = res_dict[second_k]
+                group_col = last_tool_res.get("group_by") or last_tool_res.get("group_column") or "Category"
+                answer = f"### Answer\n\n**{second_k}** ranks #2 in **{group_col}** with **{second_v:,.2f}**.\n\n### Breakdown\n\n1. {keys[0]} — {res_dict[keys[0]]:,.2f}\n2. **{second_k}** — **{second_v:,.2f}**\n3. {keys[2] if len(keys) > 2 else ''}\n\n### Insight\n\n{second_k} is the second highest performing entry in the previous {group_col} analysis."
+                return {
+                    "is_valid": True,
+                    "answer": answer,
+                    "tool_used": "context_resolution",
+                    "tool_result": {"second_place": {second_k: second_v}, "results": res_dict, "group_by": group_col},
+                    "mode": "semantic_context_resolution"
+                }
+
+    if ("chart" in q_lower or "plot" in q_lower or "show that" in q_lower) and conversation_history:
+        last_turn = conversation_history[-1]
+        last_tool_res = last_turn.get("tool_result", {})
+        res_dict = (
+            last_tool_res.get("results") or 
+            last_tool_res.get("counts") or 
+            last_tool_res.get("averages") or 
+            last_tool_res.get("sums") or 
+            last_tool_res.get("percentages") or 
+            last_tool_res.get("top_categories")
+        )
+        group_col = last_tool_res.get("group_by") or last_tool_res.get("group_column") or "Category"
+        if res_dict and isinstance(res_dict, dict):
+            chart_spec = {
+                "id": f"chart_context_{group_col}",
+                "title": f"{group_col} Chart View",
+                "type": "bar",
+                "data": [{
+                    "x": list(res_dict.keys())[:10],
+                    "y": list(res_dict.values())[:10],
+                    "type": "bar",
+                    "marker": {"color": "#06b6d4"}
+                }],
+                "layout": {
+                    "title": f"Distribution by {group_col}",
+                    "xaxis": {"title": group_col},
+                    "yaxis": {"title": "Value"}
+                }
+            }
+            answer = f"### Answer\n\nI have generated a bar chart visualizing the **{group_col}** breakdown from our previous analysis."
+            return {
+                "is_valid": True,
+                "answer": answer,
+                "tool_used": "context_chart_generation",
+                "tool_result": last_tool_res,
+                "chart": chart_spec,
+                "mode": "semantic_context_resolution"
+            }
+
+    # A. SUM of Longitude or Latitude Guardrail
+    target_geo = next((c for c in lat_cols if str(c).lower() in q_lower), None)
     if target_geo and (is_sum_op or (is_max_op and "total" in q_lower)):
-        brand_col = next((c for c in cat_cols if "brand" in str(c).lower()), cat_cols[0] if cat_cols else "category")
+        brand_col = next((c for c in cat_cols if "brand" in str(c).lower()), cat_cols[0] if cat_cols else "Category")
         country_col = next((c for c in cat_cols if "country" in str(c).lower() or "city" in str(c).lower()), None)
 
         suggestions = []
@@ -406,8 +514,9 @@ def validate_and_route_question(df, question):
         suggestions.append("• Show the geographic distribution of stores.")
 
         answer = (
-            f"**{target_geo}** is a geographic coordinate, so summing {target_geo.lower()} values across stores is not a meaningful business performance metric.\n\n"
-            f"If you want to analyze store location or performance, here are meaningful alternatives:\n" +
+            f"### Why this isn't dataframe-meaningful\n\n"
+            f"**{target_geo}** is a geographic coordinate, so summing {target_geo.lower()} values across stores is not a meaningful business metric.\n\n"
+            f"### Try instead\n\n" +
             "\n".join(suggestions)
         )
         return {
@@ -418,10 +527,10 @@ def validate_and_route_question(df, question):
             "mode": "semantic_guardrail"
         }
 
-    # B. Check if question asks for MAX/HIGHEST on Identifier (e.g. "Which store has highest Store Number?")
+    # B. MAX/SUM on Identifier Guardrail
     target_id = next((c for c in id_cols if str(c).lower() in q_lower), None)
     if target_id and (is_max_op or is_sum_op) and not num_measures:
-        brand_col = next((c for c in cat_cols if "brand" in str(c).lower()), cat_cols[0] if cat_cols else "category")
+        brand_col = next((c for c in cat_cols if "brand" in str(c).lower()), cat_cols[0] if cat_cols else "Category")
 
         suggestions = [
             f"• Which {brand_col} has the most stores?",
@@ -430,9 +539,10 @@ def validate_and_route_question(df, question):
         ]
 
         answer = (
+            f"### Why this isn't dataframe-meaningful\n\n"
             f"**{target_id}** is a unique identifier rather than a measurable performance metric. "
             f"Comparing or aggregating store numbers does not measure performance.\n\n"
-            f"I can instead help you analyze store volume or geographic reach:\n" +
+            f"### Try instead\n\n" +
             "\n".join(suggestions)
         )
         return {
@@ -443,11 +553,11 @@ def validate_and_route_question(df, question):
             "mode": "semantic_guardrail"
         }
 
-    # C. Handle Store Count questions ("Which Brand has the most stores?", "How many stores does each Brand have?", "Which Country has the most stores?")
+    # C. Handle Store Count questions ("Which Brand has the most stores?", "Which Country has the most stores?")
     if is_count_op or "most stores" in q_lower:
         group_col = next((c for c in cat_cols if str(c).lower() in q_lower), None)
         if not group_col:
-            group_col = next((c for c in cat_cols if any(k in str(c).lower() for k in ["brand", "country", "city", "department"])), cat_cols[0] if cat_cols else None)
+            group_col = next((c for c in cat_cols if any(k in str(c).lower() for k in ["brand", "country", "city", "department", "category"])), cat_cols[0] if cat_cols else None)
 
         if group_col:
             counts = df[group_col].value_counts().head(10)
@@ -455,20 +565,28 @@ def validate_and_route_question(df, question):
             top_val = int(counts.iloc[0]) if not counts.empty else 0
 
             tool_res = {
-                "operation": "count_stores_by_group",
-                "group_column": group_col,
-                "counts": {str(k): int(v) for k, v in counts.items()}
+                "operation": "group_and_aggregate",
+                "group_by": group_col,
+                "counts": {str(k): int(v) for k, v in counts.items()},
+                "results": {str(k): int(v) for k, v in counts.items()}
             }
 
+            breakdown_lines = [f"{idx+1}. **{k}** — {v:,} stores" for idx, (k, v) in enumerate(counts.head(5).items())]
+            total_sum = len(df)
+            pct = round((top_val / total_sum) * 100, 1) if total_sum > 0 else 0
+
             answer = (
-                f"Based on total store count, **{top_name}** leads in **{group_col}** with **{top_val:,} stores**.\n\n"
-                f"**Top Breakdown by {group_col}:**\n" +
-                "\n".join([f"• **{k}**: {v:,} stores" for k, v in counts.head(5).items()])
+                f"### Answer\n\n"
+                f"**{top_name}** has the most stores in **{group_col}** with **{top_val:,} stores**.\n\n"
+                f"### Breakdown\n\n" +
+                "\n".join(breakdown_lines) +
+                f"\n\n### Insight\n\n"
+                f"**{top_name}** accounts for approximately **{pct}%** of all recorded locations."
             )
             return {
                 "is_valid": True,
                 "answer": answer,
-                "tool_used": "find_top_categories",
+                "tool_used": "group_and_aggregate",
                 "tool_result": tool_res,
                 "relevant_columns": [group_col],
                 "mode": "semantic_routing"
@@ -478,22 +596,29 @@ def validate_and_route_question(df, question):
     if is_geo_dist:
         loc_col = next((c for c in cat_cols if any(k in str(c).lower() for k in ["country", "city", "state", "region"])), cat_cols[0] if cat_cols else None)
         if loc_col:
-            counts = df[loc_col].value_counts().head(10)
+            tool_res = analyze_geographic_distribution(df, loc_col)
+            top_dist = tool_res.get("top_distribution", {})
+
+            breakdown_lines = [f"{idx+1}. **{k}** — {v['count']:,} stores ({v['percentage']}%)" for idx, (k, v) in enumerate(top_dist.items())]
+
             answer = (
-                f"**Geographic Distribution of Stores by {loc_col}:**\n\n" +
-                "\n".join([f"• **{k}**: {v:,} stores ({round(v/len(df)*100, 1)}%)" for k, v in counts.items()]) +
-                f"\n\nTotal Stores Analyzed: **{len(df):,}** across **{df[loc_col].nunique():,} {loc_col}s**."
+                f"### Answer\n\n"
+                f"Analyzed geographic distribution across **{tool_res.get('distinct_locations'):,} {loc_col}s** for a total of **{len(df):,} store records**.\n\n"
+                f"### Breakdown\n\n" +
+                "\n".join(breakdown_lines) +
+                f"\n\n### Insight\n\n"
+                f"Store density is highest in the top location listed above."
             )
             return {
                 "is_valid": True,
                 "answer": answer,
                 "tool_used": "analyze_geographic_distribution",
-                "tool_result": {"location_column": loc_col, "distribution": {str(k): int(v) for k, v in counts.items()}},
-                "relevant_columns": [loc_col] + (lng_cols + lat_cols),
+                "tool_result": tool_res,
+                "relevant_columns": [loc_col] + lat_cols,
                 "mode": "semantic_routing"
             }
 
-    # E. Allow MEAN(Longitude) / AVERAGE(Latitude) because geographic centroid/average location is valid
+    # E. Handle MEAN(Longitude) / AVERAGE(Latitude) by Brand
     if is_avg_op and target_geo:
         group_col = next((c for c in cat_cols if str(c).lower() in q_lower), None)
         if not group_col:
@@ -503,10 +628,15 @@ def validate_and_route_question(df, question):
             tool_res = calculate_average(df, column_name=target_geo, group_by=group_col)
             averages = tool_res.get("averages", {})
 
+            breakdown_lines = [f"{idx+1}. **{k}** — {v:,.4f}°" for idx, (k, v) in enumerate(list(averages.items())[:5])]
+
             answer = (
-                f"The average **{target_geo}** (geographic centroid) for **{group_col}** is:\n\n" +
-                "\n".join([f"• **{k}**: {v:,.4f}°" for k, v in list(averages.items())[:5]]) +
-                f"\n\n*Note: Average {target_geo.lower()} represents the central location coordinate for each {group_col.lower()}.*"
+                f"### Answer\n\n"
+                f"Calculated average **{target_geo}** (geographic centroid coordinate) grouped by **{group_col}**.\n\n"
+                f"### Breakdown\n\n" +
+                "\n".join(breakdown_lines) +
+                f"\n\n### Insight\n\n"
+                f"Average {target_geo.lower()} represents the central geographic coordinate for stores under each {group_col.lower()}."
             )
             return {
                 "is_valid": True,
@@ -521,112 +651,223 @@ def validate_and_route_question(df, question):
 
 
 # ==========================================
-# 3. AI ANALYST QUESTION HANDLER
+# 3. AI ANALYST CORE QUESTION HANDLER
 # ==========================================
 
-def ask_ai_analyst(df, question):
-    """Processes user question: validates semantics, selects tool, executes on Pandas, and generates AI explanation."""
-    # 1. Run Semantic Question Validation & Routing Guardrail
-    validation_res = validate_and_route_question(df, question)
-    if not validation_res.get("proceed_to_standard_nlp", False):
-        return validation_res
+def ask_ai_analyst(df, question, conversation_history=None):
+    """
+    Main entry point for AI Data Analyst:
+    1. Question Understanding & Guardrail check
+    2. Intent & Tool Selection (Gemini API or Deterministic Local Engine)
+    3. Deterministic Pandas Execution
+    4. Empirical Result Validation
+    5. Natural Language Explanation Synthesis
+    """
+    # 1. Semantic Guardrails & Routing Check
+    guardrail_res = validate_and_route_question(df, question, conversation_history)
+    if not guardrail_res.get("proceed_to_standard_nlp", False):
+        return guardrail_res
 
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    semantic_info = classify_dataset_columns(df)
+    conn_info = check_gemini_connection()
 
-    if not HAS_GEMINI or not api_key:
-        answer, tool_res, tool_name, cols_used = local_nlp_router(df, question)
-        return {
-            "answer": answer,
-            "tool_used": tool_name,
-            "tool_result": tool_res,
-            "relevant_columns": cols_used,
-            "mode": "local_pandas_engine"
-        }
+    # 2. Gemini Analytical Plan or Local Fallback Plan
+    plan = None
+    if conn_info["connected"]:
+        plan = generate_analytical_plan(question, semantic_info, conversation_history)
 
+    # If Gemini returned plan, execute selected Pandas tool
+    if plan and plan.get("tool_name") in TOOL_REGISTRY:
+        tool_name = plan["tool_name"]
+        kwargs = plan.get("kwargs", {})
+        rel_cols = plan.get("relevant_columns", [])
 
-    try:
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
+        # Validate that kwargs match actual dataset columns
+        validated_kwargs = {}
+        for k, v in kwargs.items():
+            if isinstance(v, str) and v in df.columns:
+                validated_kwargs[k] = v
+            elif isinstance(v, (int, float, list, bool)):
+                validated_kwargs[k] = v
 
-        # Step 1: Instruct Gemini to pick appropriate tool call
-        columns_schema = {str(c): str(df[c].dtype) for c in df.columns}
-        system_tool_prompt = f"""
-You are an expert AI Data Analyst. Your job is to select the exact analytical tool to answer the user's question about a dataset.
-
-Dataset Schema: {json.dumps(columns_schema)}
-
-Available Tools:
-1. summarize_dataset()
-2. summarize_column(column_name)
-3. calculate_average(column_name, group_by=None)
-4. calculate_sum(column_name, group_by=None)
-5. calculate_min_max(column_name, group_by=None)
-6. group_and_aggregate(group_col, agg_col, agg_func="mean"|"sum"|"count")
-7. filter_dataset(column_name, operator, value)
-8. calculate_percentage(column_name)
-9. calculate_correlation(col1=None, col2=None)
-10. detect_outliers(column_name=None)
-11. analyze_trend(time_col=None, num_col=None)
-12. find_top_categories(cat_col=None, num_col=None, top_n=5)
-
-User Question: "{question}"
-
-Respond ONLY with a valid JSON object matching:
-{{
-    "tool_name": "<exact_tool_name>",
-    "kwargs": {{ "<parameter_name>": "<value>" }},
-    "relevant_columns": ["<column1>", "<column2>"]
-}}
-Do NOT include markdown formatting or extra text.
-"""
-        response_tool = model.generate_content(system_tool_prompt)
-        text_resp = response_tool.text.strip()
-        # Clean markdown wrappers if present
-        text_resp = re.sub(r"^```json\s*", "", text_resp)
-        text_resp = re.sub(r"\s*```$", "", text_resp)
-
-        tool_spec = json.loads(text_resp)
-        tool_name = tool_spec.get("tool_name")
-        kwargs = tool_spec.get("kwargs", {})
-        rel_cols = tool_spec.get("relevant_columns", [])
-
-        # Step 2: Execute tool locally on Pandas
-        if tool_name in TOOL_REGISTRY:
-            tool_fn = TOOL_REGISTRY[tool_name]
-            tool_result = tool_fn(df, **kwargs)
-        else:
+        try:
+            tool_res = TOOL_REGISTRY[tool_name](df, **validated_kwargs)
+        except Exception as e:
+            logger.error(f"Error running Gemini selected tool {tool_name}: {e}")
             tool_name = "summarize_dataset"
-            tool_result = summarize_dataset(df)
+            tool_res = summarize_dataset(df)
 
-        # Step 3: Ask Gemini to synthesize response from empirical result
-        synth_prompt = f"""
-You are an expert AI Data Analyst. Explain the exact empirical result obtained by Pandas to answer the user's question clearly.
+        explanation = synthesize_explanation(question, tool_name, tool_res, semantic_info, conversation_history)
+        if explanation:
+            return {
+                "is_valid": True,
+                "answer": explanation,
+                "tool_used": tool_name,
+                "tool_result": tool_res,
+                "relevant_columns": rel_cols,
+                "mode": "gemini_pandas_agent"
+            }
 
-User Question: "{question}"
-Pandas Tool Executed: {tool_name}
-Empirical Result: {json.dumps(tool_result)}
+    # 3. Local Deterministic NLP Router (Fallback if Gemini offline or returned empty)
+    answer, tool_res, tool_name, rel_cols = local_nlp_router(df, question, semantic_info)
+    return {
+        "is_valid": True,
+        "answer": answer,
+        "tool_used": tool_name,
+        "tool_result": tool_res,
+        "relevant_columns": rel_cols,
+        "mode": "local_pandas_engine"
+    }
 
-Provide a clear, professional, natural-language explanation with key numbers highlighted in bold. Do NOT invent numbers outside the empirical result.
-"""
-        synth_response = model.generate_content(synth_prompt)
-        final_answer = synth_response.text.strip()
 
-        return {
-            "answer": final_answer,
-            "tool_used": tool_name,
-            "tool_result": tool_result,
-            "relevant_columns": rel_cols,
-            "mode": "gemini_pandas_agent"
-        }
+def local_nlp_router(df, question, semantic_info):
+    """
+    Deterministic keyword & semantic pattern matcher if Gemini API is offline.
+    """
+    q_lower = question.lower()
+    num_measures = semantic_info.get("numeric_measures", [])
+    cat_cols = semantic_info.get("categorical_columns", [])
+    date_cols = semantic_info.get("datetime_columns", [])
 
-    except Exception as e:
-        # Fallback to local NLP router if Gemini API call fails
-        answer, tool_res, tool_name, cols_used = local_nlp_router(df, question)
-        return {
-            "answer": answer,
-            "tool_used": tool_name,
-            "tool_result": tool_res,
-            "relevant_columns": cols_used,
-            "mode": "local_fallback_engine",
-            "error_note": str(e)
-        }
+    matched_num = next((c for c in num_measures if c.lower() in q_lower), num_measures[0] if num_measures else None)
+    matched_cat = next((c for c in cat_cols if c.lower() in q_lower), cat_cols[0] if cat_cols else None)
+    matched_date = next((c for c in date_cols if c.lower() in q_lower), date_cols[0] if date_cols else None)
+
+    if any(k in q_lower for k in ["highest", "top", "best", "most"]):
+        if matched_cat and matched_num:
+            tool_res = group_and_aggregate(df, group_col=matched_cat, agg_col=matched_num, agg_func="sum")
+            results = tool_res.get("results", {})
+            top_k = list(results.keys())[0] if results else "N/A"
+            top_v = list(results.values())[0] if results else 0
+
+            breakdown = [f"{i+1}. **{k}** — {v:,.2f}" for i, (k, v) in enumerate(list(results.items())[:5])]
+
+            answer = (
+                f"### Answer\n\n"
+                f"**{top_k}** has the highest total **{matched_num}** with **{top_v:,.2f}**.\n\n"
+                f"### Breakdown\n\n" +
+                "\n".join(breakdown) +
+                f"\n\n### Insight\n\n"
+                f"'{top_k}' is the leading category in total {matched_num}."
+            )
+            return answer, tool_res, "group_and_aggregate", [matched_cat, matched_num]
+
+        elif matched_num:
+            tool_res = calculate_min_max(df, column_name=matched_num)
+            max_v = tool_res.get("max_value", 0)
+            answer = f"### Answer\n\nThe maximum value for **{matched_num}** is **{max_v:,.2f}**."
+            return answer, tool_res, "calculate_min_max", [matched_num]
+
+    if "average" in q_lower or "mean" in q_lower:
+        if matched_cat and matched_num:
+            tool_res = calculate_average(df, column_name=matched_num, group_by=matched_cat)
+            averages = tool_res.get("averages", {})
+            breakdown = [f"{i+1}. **{k}** — {v:,.2f}" for i, (k, v) in enumerate(list(averages.items())[:5])]
+            answer = (
+                f"### Answer\n\nCalculated average **{matched_num}** grouped by **{matched_cat}**.\n\n"
+                f"### Breakdown\n\n" +
+                "\n".join(breakdown) +
+                f"\n\n### Insight\n\nComparison of mean values across top categories."
+            )
+            return answer, tool_res, "calculate_average", [matched_cat, matched_num]
+        elif matched_num:
+            tool_res = calculate_average(df, column_name=matched_num)
+            avg_v = tool_res.get("average", 0)
+            answer = f"### Answer\n\nThe overall average **{matched_num}** is **{avg_v:,.2f}**."
+            return answer, tool_res, "calculate_average", [matched_num]
+
+    if "correlation" in q_lower or "relationship" in q_lower:
+        tool_res = calculate_correlation(df, semantic_measures=num_measures)
+        pos = tool_res.get("strongest_positive")
+        pos_str = f"{pos['pair'][0]} & {pos['pair'][1]} (r = {pos['r']})" if pos else "None"
+        answer = (
+            f"### Answer\n\nAnalyzed correlation matrix across numerical measures.\n\n"
+            f"### Breakdown\n\n• Strongest Positive Correlation: **{pos_str}**\n\n"
+            f"### Insight\n\nCorrelation coefficients reflect statistical association without asserting direct causation."
+        )
+        return answer, tool_res, "calculate_correlation", num_measures[:2]
+
+    if "outlier" in q_lower or "unusual" in q_lower:
+        tool_res = detect_outliers(df, column_name=matched_num, semantic_measures=num_measures)
+        results = tool_res.get("results", {})
+        breakdown = [f"• **{col}**: {info['count']} outliers ({info['percentage']}%)" for col, info in results.items()]
+        answer = (
+            f"### Answer\n\nIdentified statistical IQR outliers across numeric measures.\n\n"
+            f"### Breakdown\n\n" +
+            ("\n".join(breakdown) if breakdown else "No major outliers detected.") +
+            f"\n\n### Insight\n\nOutliers lie beyond 1.5x IQR from quartile boundaries."
+        )
+        return answer, tool_res, "detect_outliers", [matched_num] if matched_num else num_measures
+
+    # Default summary fallback
+    tool_res = summarize_dataset(df)
+    answer = f"### Answer\n\nThe dataset contains **{tool_res.get('rows'):,}** rows and **{tool_res.get('columns')}** columns."
+    return answer, tool_res, "summarize_dataset", [str(c) for c in df.columns]
+
+
+# ==========================================
+# 4. SMART QUESTION SUGGESTION GENERATOR
+# ==========================================
+
+def generate_smart_question_suggestions(df):
+    """
+    Generates dataset-tailored suggested questions based on detected semantic schema.
+    No hardcoded columns for a single dataset.
+    """
+    sem = classify_dataset_columns(df)
+    sem_map = sem["semantic_map"]
+
+    brand_col = next((c for c in df.columns if "brand" in str(c).lower()), None)
+    country_col = next((c for c in df.columns if "country" in str(c).lower()), None)
+    city_col = next((c for c in df.columns if "city" in str(c).lower()), None)
+    has_geo = len(sem["geographic_columns"]) >= 2
+
+    prod_col = next((c for c in df.columns if any(k in str(c).lower() for k in ["product", "item", "sku", "category"])), None)
+    sales_col = next((c for c in sem["numeric_measures"] if any(k in str(c).lower() for k in ["sales", "revenue", "amount"])), None)
+    profit_col = next((c for c in sem["numeric_measures"] if any(k in str(c).lower() for k in ["profit", "margin", "earnings"])), None)
+    region_col = next((c for c in sem["categorical_columns"] if any(k in str(c).lower() for k in ["region", "state", "department", "territory"])), None)
+    date_col = sem["datetime_columns"][0] if sem["datetime_columns"] else None
+
+    suggestions = []
+
+    # Store / Location Dataset Pattern
+    if brand_col or country_col or has_geo:
+        if brand_col:
+            suggestions.append(f"Which {brand_col} has the most stores?")
+        if country_col:
+            suggestions.append(f"Which {country_col} has the most stores?")
+        if brand_col:
+            suggestions.append(f"How many stores does each {brand_col} have?")
+        if city_col:
+            suggestions.append(f"Which {city_col}s have the most stores?")
+        if has_geo:
+            suggestions.append("Show the geographic distribution of stores.")
+            if brand_col and sem["geographic_columns"]:
+                suggestions.append(f"What is the average {sem['geographic_columns'][0].lower()} by {brand_col}?")
+
+    # Sales / Business Performance Dataset Pattern
+    elif sales_col or prod_col or profit_col:
+        if prod_col and sales_col:
+            suggestions.append(f"Which {prod_col} generates the highest total {sales_col}?")
+        if region_col and sales_col:
+            suggestions.append(f"Which {region_col} has the highest total {sales_col}?")
+        if date_col and sales_col:
+            suggestions.append(f"What is the trend of {sales_col} over time?")
+        if region_col and profit_col:
+            suggestions.append(f"Which {region_col} has the highest average {profit_col}?")
+        if sales_col and profit_col:
+            suggestions.append(f"Show the relationship between {sales_col} and {profit_col}.")
+        if sales_col:
+            suggestions.append(f"Show unusual {sales_col} values.")
+
+    # Generic Fallback Suggestions
+    if len(suggestions) < 5:
+        if sem["categorical_columns"]:
+            suggestions.append(f"Which {sem['categorical_columns'][0]} has the highest frequency?")
+        if sem["numeric_measures"]:
+            suggestions.append(f"What is the average {sem['numeric_measures'][0]}?")
+            suggestions.append(f"Show unusual {sem['numeric_measures'][0]} values.")
+        if len(sem["numeric_measures"]) >= 2:
+            suggestions.append(f"Show the relationship between {sem['numeric_measures'][0]} and {sem['numeric_measures'][1]}.")
+
+    return suggestions[:6]

@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+from services.semantic_classifier import classify_dataset_columns
 
 
 def get_base_dark_layout(title_text, xaxis_title="", yaxis_title=""):
@@ -30,7 +31,7 @@ def get_base_dark_layout(title_text, xaxis_title="", yaxis_title=""):
 
 
 def create_custom_chart(df, chart_type, x_axis, y_axis=None, aggregation="sum"):
-    """Generates custom Plotly chart specifications based on user selected controls."""
+    """Generates custom Plotly chart specifications based on user parameters."""
     if x_axis not in df.columns:
         raise ValueError(f"Column '{x_axis}' does not exist in dataset.")
 
@@ -125,7 +126,7 @@ def create_custom_chart(df, chart_type, x_axis, y_axis=None, aggregation="sum"):
     # 4. SCATTER PLOT
     elif chart_type == "scatter":
         if not y_axis or y_axis not in df.columns:
-            raise ValueError("Scatter plot requires a valid Y Axis numeric column.")
+            raise ValueError("Scatter plot requires a valid Y Axis column.")
 
         clean_df = df[[x_axis, y_axis]].dropna().head(500)
         x_vals = [float(v) for v in clean_df[x_axis]]
@@ -193,54 +194,154 @@ def create_custom_chart(df, chart_type, x_axis, y_axis=None, aggregation="sum"):
             "layout": get_base_dark_layout(f"Box Plot: {target_col}", xaxis_title=group_col or "", yaxis_title=target_col)
         }
 
+    # 7. GEOGRAPHIC MAP / SCATTER
+    elif chart_type == "geo_map":
+        lat_col = x_axis
+        lng_col = y_axis
+        clean_df = df[[lng_col, lat_col]].dropna().head(1000)
+        
+        return {
+            "id": f"custom_geomap_{lat_col}_{lng_col}",
+            "title": f"Geographic Store Scatter ({lng_col} vs {lat_col})",
+            "type": "scatter",
+            "data": [{
+                "x": [float(v) for v in clean_df[lng_col]],
+                "y": [float(v) for v in clean_df[lat_col]],
+                "type": "scatter", "mode": "markers",
+                "marker": {"size": 6, "color": "#10b981", "opacity": 0.6}
+            }],
+            "layout": get_base_dark_layout(f"Geographic Coordinates Distribution", xaxis_title=lng_col, yaxis_title=lat_col)
+        }
+
     else:
         raise ValueError(f"Unsupported chart type: {chart_type}")
 
 
+def recommend_visualization(df, intent=None):
+    """
+    AI Smart Visualization Recommendation Engine:
+    Selects optimal chart type and columns based on dataset semantic schema and analytical intent.
+    """
+    sem = classify_dataset_columns(df)
+    measures = sem["numeric_measures"]
+    categoricals = sem["categorical_columns"]
+    date_cols = sem["datetime_columns"]
+    lat_cols = [c for c, t in sem["semantic_map"].items() if t == "latitude"]
+    lng_cols = [c for c, t in sem["semantic_map"].items() if t == "longitude"]
+
+    # 1. Geographic Recommendation
+    if lat_cols and lng_cols:
+        return {
+            "recommendation_reason": "Geographic coordinates (Latitude & Longitude) detected.",
+            "chart_type": "geo_map",
+            "x_axis": lat_cols[0],
+            "y_axis": lng_cols[0],
+            "chart_spec": create_custom_chart(df, "geo_map", lat_cols[0], lng_cols[0])
+        }
+
+    # 2. Time Trend Recommendation
+    if date_cols and measures:
+        return {
+            "recommendation_reason": "Time-series date column and numeric measure detected.",
+            "chart_type": "line",
+            "x_axis": date_cols[0],
+            "y_axis": measures[0],
+            "chart_spec": create_custom_chart(df, "line", date_cols[0], measures[0])
+        }
+
+    # 3. Category Comparison Recommendation
+    if categoricals and measures:
+        return {
+            "recommendation_reason": "Categorical dimension and numeric performance measure detected.",
+            "chart_type": "bar",
+            "x_axis": categoricals[0],
+            "y_axis": measures[0],
+            "chart_spec": create_custom_chart(df, "bar", categoricals[0], measures[0], "sum")
+        }
+
+    # 4. Correlation / Scatter Recommendation
+    if len(measures) >= 2:
+        return {
+            "recommendation_reason": "Multiple numeric measures detected for correlation analysis.",
+            "chart_type": "scatter",
+            "x_axis": measures[0],
+            "y_axis": measures[1],
+            "chart_spec": create_custom_chart(df, "scatter", measures[0], measures[1])
+        }
+
+    # 5. Category Frequency Distribution
+    if categoricals:
+        return {
+            "recommendation_reason": "Categorical field detected for frequency distribution.",
+            "chart_type": "bar",
+            "x_axis": categoricals[0],
+            "y_axis": None,
+            "chart_spec": create_custom_chart(df, "bar", categoricals[0])
+        }
+
+    # 6. Fallback Histogram
+    if measures:
+        return {
+            "recommendation_reason": "Numeric measure distribution histogram.",
+            "chart_type": "histogram",
+            "x_axis": measures[0],
+            "y_axis": None,
+            "chart_spec": create_custom_chart(df, "histogram", measures[0])
+        }
+
+    return {"error": "No recommendation available for current dataset structure."}
+
+
 def generate_visualizations(df, profile_info):
-    """Dynamically generates default automated dashboard visualizations prioritizing numeric measures."""
+    """Dynamically generates default automated dashboard visualizations."""
     charts = []
 
-    measures = profile_info.get("numeric_measures", [])
-    all_num = profile_info.get("numeric_columns", [])
-    numeric_cols = measures if measures else all_num
+    sem = classify_dataset_columns(df)
+    measures = sem["numeric_measures"]
+    categoricals = sem["categorical_columns"]
+    date_cols = sem["datetime_columns"]
+    lat_cols = [c for c, t in sem["semantic_map"].items() if t == "latitude"]
+    lng_cols = [c for c, t in sem["semantic_map"].items() if t == "longitude"]
 
-    categorical_cols = profile_info.get("categorical_columns", [])
-    date_cols = profile_info.get("date_columns", [])
-
-    # 1. Distribution Chart (Histogram)
-    if numeric_cols:
+    # 1. Geographic Scatter Map (if coordinates exist)
+    if lat_cols and lng_cols:
         try:
-            charts.append(create_custom_chart(df, "histogram", numeric_cols[0]))
+            charts.append(create_custom_chart(df, "geo_map", lat_cols[0], lng_cols[0]))
         except Exception:
             pass
 
     # 2. Bar Chart
-    if categorical_cols:
-        cat_col = categorical_cols[0]
-        num_col = numeric_cols[0] if numeric_cols else None
+    if categoricals:
+        cat_col = categoricals[0]
+        num_col = measures[0] if measures else None
         try:
-            charts.append(create_custom_chart(df, "bar", cat_col, num_col, "mean" if num_col else "count"))
+            charts.append(create_custom_chart(df, "bar", cat_col, num_col, "sum" if num_col else "count"))
         except Exception:
             pass
 
-
-    # 3. Time Series Line Chart
-    if date_cols and numeric_cols:
+    # 3. Distribution Chart (Histogram)
+    if measures:
         try:
-            charts.append(create_custom_chart(df, "line", date_cols[0], numeric_cols[0]))
+            charts.append(create_custom_chart(df, "histogram", measures[0]))
         except Exception:
             pass
 
-    # 4. Correlation Matrix Heatmap
-    if len(numeric_cols) >= 2:
+    # 4. Time Series Line Chart
+    if date_cols and measures:
         try:
-            selected_num = numeric_cols[:6]
+            charts.append(create_custom_chart(df, "line", date_cols[0], measures[0]))
+        except Exception:
+            pass
+
+    # 5. Correlation Matrix Heatmap
+    if len(measures) >= 2:
+        try:
+            selected_num = measures[:6]
             corr_matrix = df[selected_num].corr().replace({np.nan: 0, np.inf: 0, -np.inf: 0})
             z_data = [[round(float(val), 2) for val in row] for row in corr_matrix.values.tolist()]
             axis_labels = [str(c) for c in corr_matrix.columns.tolist()]
 
-            heatmap_layout = get_base_dark_layout("Numeric Features Correlation Matrix")
+            heatmap_layout = get_base_dark_layout("Numeric Measures Correlation Matrix")
             heatmap_layout["margin"] = {"l": 80, "r": 30, "t": 50, "b": 80}
 
             charts.append({
@@ -256,11 +357,11 @@ def generate_visualizations(df, profile_info):
         except Exception:
             pass
 
-    # 5. Box Plot
-    if numeric_cols:
+    # 6. Box Plot
+    if measures:
         try:
-            cat_col = categorical_cols[0] if categorical_cols else None
-            charts.append(create_custom_chart(df, "box", x_axis=cat_col or numeric_cols[0], y_axis=numeric_cols[0] if cat_col else None))
+            cat_col = categoricals[0] if categoricals else None
+            charts.append(create_custom_chart(df, "box", x_axis=cat_col or measures[0], y_axis=measures[0] if cat_col else None))
         except Exception:
             pass
 

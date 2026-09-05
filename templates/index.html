@@ -32,6 +32,22 @@
                 <a href="#insights" class="nav-item" id="nav-viewInsights" onclick="switchView(event, 'viewInsights')">
                     <span class="nav-icon">▥</span> Insights
                 </a>
+
+                <div class="nav-group-label">ANALYTICS</div>
+                <a href="#anomaly" class="nav-item nav-sub-item" id="nav-viewAnomaly" onclick="switchView(event, 'viewAnomaly')">
+                    <span class="nav-icon">🚨</span> Anomaly Detection
+                </a>
+                <a href="#correlation" class="nav-item nav-sub-item" id="nav-viewCorrelation" onclick="switchView(event, 'viewCorrelation')">
+                    <span class="nav-icon">📈</span> Correlation Analysis
+                </a>
+                <a href="#timeseries" class="nav-item nav-sub-item" id="nav-viewTimeSeries" onclick="switchView(event, 'viewTimeSeries')">
+                    <span class="nav-icon">📅</span> Time Series
+                </a>
+                <a href="#geography" class="nav-item nav-sub-item" id="nav-viewGeography" onclick="switchView(event, 'viewGeography')">
+                    <span class="nav-icon">📍</span> Geographic Analysis
+                </a>
+
+                <div class="nav-group-label">STUDIO & AUDIT</div>
                 <a href="#visualizations" class="nav-item" id="nav-viewVisualizations" onclick="switchView(event, 'viewVisualizations')">
                     <span class="nav-icon">📊</span> Visualizations
                 </a>
@@ -40,6 +56,17 @@
                 </a>
                 <a href="#quality" class="nav-item" id="nav-viewQuality" onclick="switchView(event, 'viewQuality')">
                     <span class="nav-icon">⚠</span> Data Quality
+                </a>
+
+                <div class="nav-group-label">REPORTS & TOOLS</div>
+                <a href="#reports" class="nav-item" id="nav-viewReports" onclick="switchView(event, 'viewReports')">
+                    <span class="nav-icon">📑</span> Reports & Exports
+                </a>
+                <a href="#history" class="nav-item" id="nav-viewHistory" onclick="switchView(event, 'viewHistory')">
+                    <span class="nav-icon">📜</span> Analysis History
+                </a>
+                <a href="#comparison" class="nav-item" id="nav-viewComparison" onclick="switchView(event, 'viewComparison')">
+                    <span class="nav-icon">⚖️</span> Dataset Comparison
                 </a>
             </nav>
 
@@ -149,22 +176,27 @@
 
             <!-- 2. AI ANALYST VIEW PANEL (ONLY AI CHAT) -->
             <div id="viewAIAnalyst" class="view-panel" style="display: none;">
-                <header class="dashboard-header">
-                    <h2>Ask anything about your data</h2>
-                    <p class="subtitle">Powered by Gemini AI & local Pandas tool execution engine.</p>
+                <header class="dashboard-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <h2>Ask anything about your data</h2>
+                        <p class="subtitle">Powered by Gemini AI & local Pandas tool execution engine.</p>
+                    </div>
+                    <!-- AI Status Indicator -->
+                    <div class="ai-status-indicator" id="aiStatusBadge">
+                        <span class="status-dot dot-gemini" id="aiStatusDot"></span>
+                        <span id="aiStatusText">Checking AI Engine...</span>
+                    </div>
                 </header>
 
                 <section class="content-card chat-wrapper-card">
                     <!-- Suggested Question Pills -->
                     <div class="suggested-questions-box">
-                        <span class="sq-title">💡 Suggested Questions:</span>
-                        <div class="sq-pills">
+                        <span class="sq-title">💡 Dataset Question Suggestions:</span>
+                        <div class="sq-pills" id="suggestedQuestionPills">
                             <button class="sq-pill" onclick="useSuggestedQuestion(this)">Which category has the highest value?</button>
                             <button class="sq-pill" onclick="useSuggestedQuestion(this)">What is the average of this column?</button>
                             <button class="sq-pill" onclick="useSuggestedQuestion(this)">Are there any outliers?</button>
                             <button class="sq-pill" onclick="useSuggestedQuestion(this)">Which group performs best?</button>
-                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">What are the strongest correlations?</button>
-                            <button class="sq-pill" onclick="useSuggestedQuestion(this)">What trends can you find?</button>
                         </div>
                     </div>
 
@@ -188,19 +220,29 @@
                 </section>
             </div>
 
-            <!-- 3. INSIGHTS VIEW PANEL (ONLY AUTOMATED INSIGHTS) -->
+            <!-- 3. INSIGHTS VIEW PANEL (EXECUTIVE SUMMARY & AUTOMATED INSIGHTS) -->
             <div id="viewInsights" class="view-panel" style="display: none;">
                 <header class="dashboard-header">
-                    <h2>Automated Insights Generator</h2>
-                    <p class="subtitle">Data-driven observations detected by Pandas algorithms.</p>
+                    <h2>Automated Insights & Executive Summary</h2>
+                    <p class="subtitle">Data-driven observations & executive synthesis derived from Pandas calculations.</p>
                 </header>
+
+                <!-- AI Executive Summary Card -->
+                <section class="dash-section content-card" style="margin-bottom: 24px;">
+                    <div class="section-title">
+                        <h3>📋 AI Executive Summary</h3>
+                    </div>
+                    <div id="execSummaryContent" class="executive-summary-box">
+                        <p class="subtitle">Upload a dataset to generate an executive summary.</p>
+                    </div>
+                </section>
 
                 <!-- On-Demand Generation Control Card -->
                 <section class="content-card" style="margin-bottom: 24px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
                         <div>
-                            <h3 style="font-size: 1.1rem; font-weight: 600;">Generate Dataset Insights</h3>
-                            <p class="subtitle" style="margin-top: 4px;">Click the button below to analyze dataset drivers, correlations, trends, and anomalies.</p>
+                            <h3 style="font-size: 1.1rem; font-weight: 600;">Data Pattern Insights</h3>
+                            <p class="subtitle" style="margin-top: 4px;">Click the button below to scan performance drivers, correlations, trends, and anomalies.</p>
                         </div>
                         <button id="btnGenerateInsights" onclick="generateInsightsOnDemand()" class="btn-primary">
                             <span class="btn-text">💡 Generate Insights</span>
@@ -210,17 +252,29 @@
                 </section>
 
                 <section class="insights-grid" id="insightsGrid">
-                    <!-- Insights cards rendered on demand when clicked -->
+                    <!-- Insights cards rendered on demand -->
                 </section>
             </div>
 
-
-            <!-- 4. VISUALIZATIONS VIEW PANEL (ONLY PLOTLY STUDIO) -->
+            <!-- 4. VISUALIZATIONS VIEW PANEL (PLOTLY STUDIO + AI RECOMMENDATION) -->
             <div id="viewVisualizations" class="view-panel" style="display: none;">
                 <header class="dashboard-header">
-                    <h2>Custom Plotly Visual Studio</h2>
-                    <p class="subtitle">Select columns & aggregation methods to generate interactive charts.</p>
+                    <h2>Plotly Visual Studio</h2>
+                    <p class="subtitle">Build custom charts or let AI recommend optimal visualizations.</p>
                 </header>
+
+                <!-- AI Recommend Visualization Banner -->
+                <section class="content-card" style="margin-bottom: 24px; border: 1px solid var(--border-cyan);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+                        <div>
+                            <h3 style="font-size: 1.1rem; font-weight: 600; color: #06b6d4;">✨ AI Smart Chart Recommendation</h3>
+                            <p class="subtitle" style="margin-top: 4px;" id="aiRecReason">Automatically selects optimal chart type and columns based on semantic schema.</p>
+                        </div>
+                        <button id="btnRecommendChart" onclick="requestSmartChartRecommendation()" class="btn-primary" style="background: linear-gradient(135deg, #06b6d4, #3b82f6);">
+                            ✨ Recommend Visualization
+                        </button>
+                    </div>
+                </section>
 
                 <!-- Custom Studio Controls -->
                 <section class="content-card studio-controls-card">
@@ -234,6 +288,7 @@
                                 <option value="scatter">Scatter Plot</option>
                                 <option value="histogram">Histogram</option>
                                 <option value="box">Box Plot</option>
+                                <option value="geo_map">Geographic Scatter Map</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -282,27 +337,24 @@
                 </section>
             </div>
 
-            <!-- 5. DATASET PROFILE VIEW PANEL (ONLY STATISTICAL PROFILING) -->
+            <!-- 5. DATASET PROFILE VIEW PANEL -->
             <div id="viewProfile" class="view-panel" style="display: none;">
                 <header class="dashboard-header">
                     <h2>Automated Statistical Profiling</h2>
                     <p class="subtitle">Complete schema, column metrics, and statistical breakdown.</p>
                 </header>
 
-                <!-- Dataset Overview Cards -->
                 <section class="dash-section">
                     <div class="metrics-grid" id="profOverviewCards"></div>
                 </section>
 
-                <!-- Column Schema Table -->
                 <section class="dash-section content-card">
                     <div class="section-title">
-                        <h3>📋 Column Schema Information</h3>
+                        <h3>📋 Column Schema & Semantic Classification</h3>
                     </div>
                     <div id="profSchemaTable"></div>
                 </section>
 
-                <!-- Numeric Statistics Table -->
                 <section class="dash-section content-card">
                     <div class="section-title">
                         <h3>🔢 Numeric Column Statistics</h3>
@@ -310,7 +362,6 @@
                     <div id="profNumericStatsTable"></div>
                 </section>
 
-                <!-- Categorical Statistics Table -->
                 <section class="dash-section content-card">
                     <div class="section-title">
                         <h3>🔤 Categorical Column Statistics</h3>
@@ -319,14 +370,13 @@
                 </section>
             </div>
 
-            <!-- 6. DATA QUALITY VIEW PANEL (ONLY HEALTH AUDIT) -->
+            <!-- 6. DATA QUALITY VIEW PANEL -->
             <div id="viewQuality" class="view-panel" style="display: none;">
                 <header class="dashboard-header">
                     <h2>Data Quality & Health Audit</h2>
                     <p class="subtitle">Data cleanliness evaluation, transparent score & actionable recommendations.</p>
                 </header>
 
-                <!-- Quality Dial & Score Card -->
                 <section class="dash-section content-card">
                     <div class="quality-banner">
                         <div class="health-score-dial">
@@ -343,12 +393,430 @@
                     </div>
                 </section>
 
-                <!-- Recommendations & Issues List -->
                 <section class="dash-section content-card">
                     <div class="section-title">
                         <h3>💡 Cleaning Recommendations & Quality Alerts</h3>
                     </div>
                     <div class="warnings-list" id="healthRecommendationsList"></div>
+                </section>
+            </div>
+
+            <!-- 7. ANOMALY DETECTION VIEW PANEL -->
+            <div id="viewAnomaly" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Anomaly Detection & Outlier Audit</h2>
+                    <p class="subtitle">Identify statistical outliers across numeric measure columns using IQR or Z-score methods.</p>
+                </header>
+
+                <section class="content-card studio-controls-card">
+                    <div class="studio-form-grid">
+                        <div class="form-group">
+                            <label>Numeric Measure Column</label>
+                            <select id="anomalyColSelect"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Detection Method</label>
+                            <select id="anomalyMethodSelect" onchange="handleAnomalyMethodChange()">
+                                <option value="iqr">IQR (Interquartile Range - 1.5x)</option>
+                                <option value="zscore">Z-Score (Standard Deviations)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Threshold (Optional)</label>
+                            <input type="number" id="anomalyThreshInput" placeholder="Default (1.5 IQR / 3.0 Z)" step="0.1">
+                        </div>
+                        <div class="form-group btn-group">
+                            <button id="btnRunAnomaly" onclick="runAnomalyDetection()" class="btn-primary">
+                                🚨 Detect Anomalies
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="dash-section">
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Total Rows Analyzed</span><span class="kpi-icon">📊</span></div>
+                            <div class="kpi-value" id="anomalyTotalRows">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Detected Outliers</span><span class="kpi-icon">🚨</span></div>
+                            <div class="kpi-value highlight-rose" id="anomalyCount">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Outlier Percentage</span><span class="kpi-icon">📈</span></div>
+                            <div class="kpi-value" id="anomalyPct">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Lower Statistical Bound</span><span class="kpi-icon">⬇</span></div>
+                            <div class="kpi-value highlight-cyan" id="anomalyLower">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Upper Statistical Bound</span><span class="kpi-icon">⬆</span></div>
+                            <div class="kpi-value highlight-indigo" id="anomalyUpper">-</div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card" id="anomalyExplanationCard">
+                    <div class="section-title">
+                        <h3>💡 Statistical Outlier Explanation</h3>
+                    </div>
+                    <div id="anomalyExplanationBox" class="executive-summary-box">
+                        <p class="subtitle">Select parameters above and click "Detect Anomalies".</p>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>📈 Highlighted Outlier Visualization</h3>
+                    </div>
+                    <div id="anomalyChartCanvas" class="chart-container" style="height: 400px;">
+                        <p class="subtitle" style="text-align: center; padding-top: 150px;">Outlier visualization will appear here.</p>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>📋 Anomalous Records (Sample Top 20)</h3>
+                    </div>
+                    <div id="anomalyTableContainer"></div>
+                </section>
+            </div>
+
+            <!-- 8. CORRELATION ANALYSIS VIEW PANEL -->
+            <div id="viewCorrelation" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Correlation Analysis & Feature Relationships</h2>
+                    <p class="subtitle">Pearson correlation matrix and scatter trendlines for numeric measures.</p>
+                </header>
+
+                <!-- Correlation Matrix Heatmap -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>🔥 Correlation Matrix Heatmap</h3>
+                    </div>
+                    <div id="corrHeatmapCanvas" class="chart-container" style="height: 420px;">
+                        <p class="subtitle" style="text-align: center; padding-top: 160px;">Loading correlation matrix...</p>
+                    </div>
+                </section>
+
+                <!-- Strongest Relationships Cards -->
+                <section class="dash-section">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;" id="corrStrongestGrid">
+                        <div class="content-card">
+                            <h4 style="color: #10b981; margin-bottom: 8px;">➕ Strongest Positive Relationships</h4>
+                            <div id="corrStrongestPosList"><p class="subtitle">Calculating...</p></div>
+                        </div>
+                        <div class="content-card">
+                            <h4 style="color: #f43f5e; margin-bottom: 8px;">➖ Strongest Negative Relationships</h4>
+                            <div id="corrStrongestNegList"><p class="subtitle">Calculating...</p></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Interactive Scatter Plot with Trendline -->
+                <section class="dash-section content-card studio-controls-card">
+                    <div class="section-title">
+                        <h3>🔍 Pairwise Scatter Plot with Linear Trendline</h3>
+                    </div>
+                    <div class="studio-form-grid" style="margin-top: 12px;">
+                        <div class="form-group">
+                            <label>X-Axis Measure</label>
+                            <select id="corrXSelect"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Y-Axis Measure</label>
+                            <select id="corrYSelect"></select>
+                        </div>
+                        <div class="form-group btn-group">
+                            <button id="btnRunCorrScatter" onclick="runCorrelationScatter()" class="btn-primary">
+                                📈 Plot Trendline
+                            </button>
+                        </div>
+                    </div>
+                    <div id="corrScatterCanvas" class="chart-container" style="height: 400px; margin-top: 16px;">
+                        <p class="subtitle" style="text-align: center; padding-top: 150px;">Select measures and click "Plot Trendline".</p>
+                    </div>
+                    <div id="corrAIExplanationBox" class="executive-summary-box" style="margin-top: 16px;"></div>
+                </section>
+            </div>
+
+            <!-- 9. TIME SERIES VIEW PANEL -->
+            <div id="viewTimeSeries" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Time Series Intelligence & Trend Analysis</h2>
+                    <p class="subtitle">Track metric trends, growth rates, and seasonality across date granularities.</p>
+                </header>
+
+                <section class="content-card studio-controls-card">
+                    <div class="studio-form-grid">
+                        <div class="form-group">
+                            <label>Datetime Column</label>
+                            <select id="tsDateSelect"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Measure Column</label>
+                            <select id="tsMeasureSelect"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Aggregation</label>
+                            <select id="tsAggSelect">
+                                <option value="sum">Sum</option>
+                                <option value="mean">Average (Mean)</option>
+                                <option value="median">Median</option>
+                                <option value="min">Minimum</option>
+                                <option value="max">Maximum</option>
+                                <option value="count">Record Count</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Time Granularity</label>
+                            <select id="tsGranSelect">
+                                <option value="monthly">Monthly</option>
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="quarterly">Quarterly</option>
+                                <option value="yearly">Yearly</option>
+                            </select>
+                        </div>
+                        <div class="form-group btn-group">
+                            <button id="btnRunTS" onclick="runTimeSeriesAnalysis()" class="btn-primary">
+                                📅 Analyze Trend
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <div id="tsFallbackMessage" class="alert-box alert-error" style="display: none;"></div>
+
+                <section class="dash-section" id="tsMetricsGrid" style="display: none;">
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Trend Direction</span><span class="kpi-icon">📈</span></div>
+                            <div class="kpi-value highlight-emerald" id="tsTrendDir">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Percentage Change</span><span class="kpi-icon">📊</span></div>
+                            <div class="kpi-value" id="tsPctChange">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">First Period Value</span><span class="kpi-icon">🏁</span></div>
+                            <div class="kpi-value highlight-cyan" id="tsFirstVal">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Last Period Value</span><span class="kpi-icon">🎯</span></div>
+                            <div class="kpi-value highlight-indigo" id="tsLastVal">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Peak Period</span><span class="kpi-icon">⛰️</span></div>
+                            <div class="kpi-value" id="tsPeakVal">-</div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card" id="tsChartCard" style="display: none;">
+                    <div class="section-title">
+                        <h3 id="tsChartTitle">Time Series Trend Line</h3>
+                    </div>
+                    <div id="tsChartCanvas" class="chart-container" style="height: 420px;"></div>
+                </section>
+
+                <section class="dash-section content-card" id="tsSummaryCard" style="display: none;">
+                    <div class="section-title">
+                        <h3>💡 Verified Trend Insights</h3>
+                    </div>
+                    <div id="tsSummaryBox" class="executive-summary-box"></div>
+                </section>
+            </div>
+
+            <!-- 10. GEOGRAPHIC ANALYSIS VIEW PANEL -->
+            <div id="viewGeography" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Geographic Intelligence & Regional Spread</h2>
+                    <p class="subtitle">Spatial coordinate mapping and regional breakdown across countries, states, and cities.</p>
+                </header>
+
+                <section class="content-card studio-controls-card">
+                    <div class="studio-form-grid">
+                        <div class="form-group">
+                            <label>Geographic Group Column</label>
+                            <select id="geoGroupSelect"></select>
+                        </div>
+                        <div class="form-group btn-group">
+                            <button id="btnRunGeo" onclick="runGeographicAnalysis()" class="btn-primary">
+                                📍 Analyze Geography
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <div id="geoFallbackMessage" class="alert-box alert-error" style="display: none;"></div>
+
+                <section class="dash-section" id="geoMetricsGrid" style="display: none;">
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Total Location Records</span><span class="kpi-icon">📍</span></div>
+                            <div class="kpi-value highlight-emerald" id="geoTotalLocs">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Distinct Countries</span><span class="kpi-icon">🌐</span></div>
+                            <div class="kpi-value highlight-cyan" id="geoCountries">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Distinct Cities/Regions</span><span class="kpi-icon">🏙️</span></div>
+                            <div class="kpi-value highlight-indigo" id="geoCities">-</div>
+                        </div>
+                        <div class="kpi-card">
+                            <div class="kpi-header"><span class="kpi-label">Most Represented Region</span><span class="kpi-icon">🏆</span></div>
+                            <div class="kpi-value" id="geoTopRegion">-</div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card" id="geoMapCard" style="display: none;">
+                    <div class="section-title">
+                        <h3>📍 Interactive Spatial Coordinate Map</h3>
+                    </div>
+                    <div id="geoMapCanvas" class="chart-container" style="height: 420px;"></div>
+                </section>
+
+                <section class="dash-section content-card" id="geoTableCard" style="display: none;">
+                    <div class="section-title">
+                        <h3>📋 Geographic Distribution Breakdown</h3>
+                    </div>
+                    <div id="geoTableContainer"></div>
+                </section>
+            </div>
+
+            <!-- 11. REPORTS & EXPORTS VIEW PANEL -->
+            <div id="viewReports" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Reports & Deliverable Exports</h2>
+                    <p class="subtitle">Download professionally formatted PDF summary reports or clean your dataset for CSV/XLSX export.</p>
+                </header>
+
+                <!-- PDF Report Download Card -->
+                <section class="dash-section content-card" style="border: 1px solid var(--border-cyan);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+                        <div>
+                            <h3 style="font-size: 1.2rem; font-weight: 600; color: #06b6d4;">📄 Generate & Download Executive PDF Report</h3>
+                            <p class="subtitle" style="margin-top: 4px;">Includes cover summary, dataset overview, profile statistics, quality grade, automated insights, correlations, outliers, time-series, and geographic trends.</p>
+                        </div>
+                        <button id="btnDownloadPDF" onclick="downloadPDFReport()" class="btn-primary" style="background: linear-gradient(135deg, #0284c7, #2563eb);">
+                            📥 Download PDF Report
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Cleaned Dataset Operations Card -->
+                <section class="dash-section content-card">
+                    <div class="section-title">
+                        <h3>🧹 Dataset Cleaning & Clean Copy Download</h3>
+                    </div>
+                    <p class="subtitle" style="margin-bottom: 16px;">Configure cleaning rules to generate a sanitized cleaned dataset copy without modifying the original source file.</p>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 20px;">
+                        <label class="clean-option-checkbox">
+                            <input type="checkbox" id="cleanRemoveDupes" checked>
+                            <span>Remove Duplicate Rows</span>
+                        </label>
+                        <label class="clean-option-checkbox">
+                            <input type="checkbox" id="cleanDropEmptyCols" checked>
+                            <span>Remove Empty Columns</span>
+                        </label>
+                        <label class="clean-option-checkbox">
+                            <input type="checkbox" id="cleanNormNames" checked>
+                            <span>Normalize Column Names (snake_case)</span>
+                        </label>
+                        <div class="form-group" style="margin: 0;">
+                            <label style="font-size: 0.85rem;">Missing Value Treatment</label>
+                            <select id="cleanMissingSelect">
+                                <option value="drop_missing">Drop Rows with Missing Values</option>
+                                <option value="impute_numeric">Impute Numeric (Median) & Categories ("Unknown")</option>
+                                <option value="none">Keep Missing Values As-Is</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="action-bar" style="margin-top: 0; justify-content: flex-start; gap: 12px; flex-wrap: wrap;">
+                        <button id="btnExecuteClean" onclick="executeDatasetCleaning()" class="btn-primary">
+                            🧹 Generate Cleaned Copy
+                        </button>
+                        <button id="btnDownloadCleanCSV" onclick="downloadCleanedFile('csv')" class="btn-secondary-sm" style="display: none; height: 42px; font-size: 0.95rem;">
+                            📥 Download CSV
+                        </button>
+                        <button id="btnDownloadCleanXLSX" onclick="downloadCleanedFile('xlsx')" class="btn-secondary-sm" style="display: none; height: 42px; font-size: 0.95rem;">
+                            📥 Download XLSX
+                        </button>
+                    </div>
+
+                    <div id="cleanAuditBox" class="executive-summary-box" style="display: none; margin-top: 16px;"></div>
+                </section>
+            </div>
+
+            <!-- 12. ANALYSIS HISTORY VIEW PANEL -->
+            <div id="viewHistory" class="view-panel" style="display: none;">
+                <header class="dashboard-header" style="display: flex; justify-content: space-between; align-items: flex-start;">
+                    <div>
+                        <h2>Analysis History & Audit Trail</h2>
+                        <p class="subtitle">Chronological record of analytical operations and questions asked during the current session.</p>
+                    </div>
+                    <button class="btn-secondary-sm" onclick="clearAnalysisHistory()">
+                        🗑 Clear History
+                    </button>
+                </header>
+
+                <section class="dash-section content-card">
+                    <div id="historyTimelineList" class="history-timeline">
+                        <p class="subtitle" style="text-align: center; padding: 40px;">No analysis actions logged yet in this session.</p>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 13. DATASET COMPARISON VIEW PANEL -->
+            <div id="viewComparison" class="view-panel" style="display: none;">
+                <header class="dashboard-header">
+                    <h2>Dataset Comparison Engine</h2>
+                    <p class="subtitle">Side-by-side comparative analysis between Dataset A (active) and Dataset B.</p>
+                </header>
+
+                <section class="content-card studio-controls-card">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center;" id="compUploadGrid">
+                        <div class="comp-ds-box">
+                            <h4 style="color: #06b6d4;">Dataset A (Primary Active)</h4>
+                            <div id="compDSAName" style="font-weight: 600; margin-top: 4px;">No Dataset Active</div>
+                        </div>
+
+                        <div class="comp-ds-box">
+                            <h4 style="color: #a855f7;">Dataset B (Secondary)</h4>
+                            <div id="compDSBName" style="font-size: 0.9rem; margin-top: 4px; color: var(--text-muted);">Select or drag file below</div>
+                            <input type="file" id="fileInputB" accept=".csv,.xlsx,.xls" style="display: none;" onchange="handleSecondaryFileSelect(event)">
+                            <button class="btn-secondary-sm" style="margin-top: 8px;" onclick="document.getElementById('fileInputB').click()">
+                                📁 Select Dataset B
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style="text-align: center; margin-top: 20px;">
+                        <button id="btnRunCompare" onclick="runDatasetComparison()" class="btn-primary" disabled>
+                            ⚖️ Compare Datasets
+                        </button>
+                    </div>
+                </section>
+
+                <section class="dash-section content-card" id="compareResultsCard" style="display: none;">
+                    <div class="section-title">
+                        <h3>⚖️ Side-by-Side Comparison Matrix</h3>
+                    </div>
+                    <div id="compareTablesContainer"></div>
+                </section>
+
+                <section class="dash-section content-card" id="compareChartCard" style="display: none;">
+                    <div class="section-title">
+                        <h3>📊 Comparative Metrics Visualization</h3>
+                    </div>
+                    <div id="compareChartCanvas" class="chart-container" style="height: 400px;"></div>
                 </section>
             </div>
 
@@ -358,5 +826,3 @@
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>
-
-
