@@ -50,8 +50,9 @@ body {
     border-right: 1px solid var(--card-border);
     display: flex;
     flex-direction: column;
-    padding: 24px 16px;
+    padding: 20px 14px;
     z-index: 10;
+    overflow: hidden;
 }
 
 .sidebar-brand {
@@ -74,23 +75,30 @@ body {
 .sidebar-menu {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 3px;
     flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(99,102,241,0.3) transparent;
+    padding-right: 2px;
+    padding-bottom: 8px;
 }
 
 .nav-item {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
+    gap: 10px;
+    padding: 8px 12px;
     color: var(--text-secondary);
     text-decoration: none;
-    font-size: 0.92rem;
+    font-size: 0.88rem;
     font-weight: 500;
     border-radius: var(--radius-md);
     transition: var(--transition-fast);
     position: relative;
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .nav-item:hover {
@@ -934,17 +942,18 @@ body {
 
 /* Sidebar Sub-Navigation & Group Labels */
 .nav-group-label {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
     color: var(--text-muted);
     letter-spacing: 1px;
-    margin: 16px 0 6px 12px;
+    margin: 10px 0 4px 10px;
     text-transform: uppercase;
+    flex-shrink: 0;
 }
 
 .nav-sub-item {
-    padding-left: 24px;
-    font-size: 0.85rem;
+    padding-left: 20px;
+    font-size: 0.83rem;
 }
 
 /* Cleaning Option Checkboxes */
@@ -1018,3 +1027,111 @@ body {
     background: rgba(99, 102, 241, 0.15);
     color: #a5b4fc;
 }
+
+/* ==========================================
+   QUICK DOWNLOADS BANNER (Dashboard)
+   ========================================== */
+
+.quick-downloads-banner {
+    border: 1px solid rgba(6, 182, 212, 0.35) !important;
+    background: linear-gradient(135deg, rgba(6, 182, 212, 0.05) 0%, rgba(99, 102, 241, 0.05) 100%) !important;
+}
+
+.quick-dl-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+}
+
+.quick-dl-header h3 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #06b6d4;
+    margin: 0;
+}
+
+.quick-dl-btns {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+}
+
+@media (max-width: 760px) {
+    .quick-dl-btns {
+        grid-template-columns: 1fr;
+    }
+}
+
+.quick-dl-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 20px 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid;
+    cursor: pointer;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    font-family: inherit;
+    text-align: center;
+}
+
+.quick-dl-btn:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+
+.quick-dl-btn:active {
+    transform: translateY(0px);
+}
+
+.qdl-icon {
+    font-size: 1.9rem;
+    line-height: 1;
+}
+
+.qdl-label {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #f1f5f9;
+}
+
+.qdl-sub {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+/* PDF button — blue */
+.quick-dl-pdf {
+    background: rgba(2, 132, 199, 0.12);
+    border-color: rgba(2, 132, 199, 0.45);
+}
+.quick-dl-pdf:hover {
+    background: rgba(2, 132, 199, 0.22);
+    border-color: #0284c7;
+}
+
+/* CSV button — emerald */
+.quick-dl-csv {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.45);
+}
+.quick-dl-csv:hover {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #10b981;
+}
+
+/* XLSX button — indigo */
+.quick-dl-xlsx {
+    background: rgba(99, 102, 241, 0.12);
+    border-color: rgba(99, 102, 241, 0.45);
+}
+.quick-dl-xlsx:hover {
+    background: rgba(99, 102, 241, 0.22);
+    border-color: #6366f1;
+}

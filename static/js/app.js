@@ -1538,8 +1538,11 @@ function downloadCleanedFile(fmt) {
 async function downloadPDFReport() {
     if (!currentDataset) { showToast('Please upload a dataset first.', 'error'); return; }
 
-    const btn = document.getElementById('btnDownloadPDF');
-    setButtonLoading(btn, true, 'Generating PDF...');
+    // Support being called from either the Reports page or Dashboard quick buttons
+    const btn = document.getElementById('btnDownloadPDF') || document.getElementById('dashBtnPDF');
+    const dashBtn = document.getElementById('dashBtnPDF');
+    if (btn) setButtonLoading(btn, true, 'Generating...');
+    if (dashBtn && dashBtn !== btn) setButtonLoading(dashBtn, true, 'Generating...');
 
     try {
         const link = document.createElement('a');
@@ -1553,9 +1556,76 @@ async function downloadPDFReport() {
     } catch (e) {
         showToast('Failed to generate PDF report.', 'error');
     } finally {
-        setTimeout(() => setButtonLoading(btn, false, '📥 Download PDF Report'), 2000);
+        setTimeout(() => {
+            if (btn) setButtonLoading(btn, false, '📥 Download PDF Report');
+            if (dashBtn && dashBtn !== btn) setButtonLoading(dashBtn, false, '📄');
+        }, 2000);
     }
 }
+
+/**
+ * Dashboard Quick Download: auto-generate cleaned copy then download as CSV.
+ * Uses safe defaults (drop duplicates only, no aggressive row removal).
+ */
+async function dashboardDownloadCSV() {
+    if (!currentDataset) { showToast('Please upload a dataset first.', 'error'); return; }
+    const btn = document.getElementById('dashBtnCSV');
+    setButtonLoading(btn, true, 'Preparing...');
+    try {
+        const res = await apiFetch('/api/clean', {
+            method: 'POST',
+            body: JSON.stringify({
+                filename: currentDataset.filename,
+                operations: { drop_duplicates: true, normalize_names: false, fill_missing: 'none' }
+            })
+        });
+        if (!res.success) { showToast(res.error || 'Failed to prepare CSV.', 'error'); return; }
+        const link = document.createElement('a');
+        link.href = `/download/cleaned/csv/${res.cleaned_filename}`;
+        link.download = `${currentDataset.filename.replace(/\.[^.]+$/, '')}_clean.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        logAnalysisAction('Download CSV', `Dataset: ${currentDataset.filename}`);
+        showToast('CSV download started!', 'success');
+    } catch (e) {
+        showToast('CSV download failed. Please try again.', 'error');
+    } finally {
+        setTimeout(() => setButtonLoading(btn, false, '📊'), 2000);
+    }
+}
+
+/**
+ * Dashboard Quick Download: auto-generate cleaned copy then download as XLSX.
+ */
+async function dashboardDownloadXLSX() {
+    if (!currentDataset) { showToast('Please upload a dataset first.', 'error'); return; }
+    const btn = document.getElementById('dashBtnXLSX');
+    setButtonLoading(btn, true, 'Preparing...');
+    try {
+        const res = await apiFetch('/api/clean', {
+            method: 'POST',
+            body: JSON.stringify({
+                filename: currentDataset.filename,
+                operations: { drop_duplicates: true, normalize_names: false, fill_missing: 'none' }
+            })
+        });
+        if (!res.success) { showToast(res.error || 'Failed to prepare XLSX.', 'error'); return; }
+        const link = document.createElement('a');
+        link.href = `/download/cleaned/xlsx/${res.cleaned_filename}`;
+        link.download = `${currentDataset.filename.replace(/\.[^.]+$/, '')}_clean.xlsx`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        logAnalysisAction('Download XLSX', `Dataset: ${currentDataset.filename}`);
+        showToast('Excel download started!', 'success');
+    } catch (e) {
+        showToast('Excel download failed. Please try again.', 'error');
+    } finally {
+        setTimeout(() => setButtonLoading(btn, false, '📗'), 2000);
+    }
+}
+
 
 /* ==========================================
    12. ANALYSIS HISTORY

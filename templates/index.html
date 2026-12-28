@@ -165,6 +165,36 @@
                     </div>
                 </section>
 
+                <!-- ✅ QUICK DOWNLOADS BANNER — visible immediately after upload -->
+                <section class="dash-section content-card quick-downloads-banner">
+                    <div class="quick-dl-header">
+                        <div>
+                            <h3>📥 Quick Downloads</h3>
+                            <p class="subtitle" style="margin-top:4px;">Export your dataset or generate an AI-powered PDF report in one click.</p>
+                        </div>
+                        <button class="btn-secondary-sm" onclick="switchView(event,'viewReports')" style="white-space:nowrap;">
+                            ⚙️ More Export Options
+                        </button>
+                    </div>
+                    <div class="quick-dl-btns">
+                        <button id="dashBtnPDF" onclick="downloadPDFReport()" class="quick-dl-btn quick-dl-pdf">
+                            <span class="qdl-icon">📄</span>
+                            <span class="qdl-label">Download PDF Report</span>
+                            <span class="qdl-sub">Full AI analysis summary</span>
+                        </button>
+                        <button id="dashBtnCSV" onclick="dashboardDownloadCSV()" class="quick-dl-btn quick-dl-csv">
+                            <span class="qdl-icon">📊</span>
+                            <span class="qdl-label">Download as CSV</span>
+                            <span class="qdl-sub">Clean copy of dataset</span>
+                        </button>
+                        <button id="dashBtnXLSX" onclick="dashboardDownloadXLSX()" class="quick-dl-btn quick-dl-xlsx">
+                            <span class="qdl-icon">📗</span>
+                            <span class="qdl-label">Download as Excel</span>
+                            <span class="qdl-sub">XLSX format with formatting</span>
+                        </button>
+                    </div>
+                </section>
+
                 <!-- Dataset Preview -->
                 <section class="dash-section content-card">
                     <div class="section-title">
@@ -173,6 +203,7 @@
                     <div id="dashboardPreviewTable"></div>
                 </section>
             </div>
+
 
             <!-- 2. AI ANALYST VIEW PANEL (ONLY AI CHAT) -->
             <div id="viewAIAnalyst" class="view-panel" style="display: none;">
